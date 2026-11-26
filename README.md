@@ -1,7 +1,6 @@
 # video_killer
 
-A stripped-down, Kodi-style media browser for the terminal, in red and black, with a
-Winamp-style audio player and visualizer. It is written in Rust with
+A stripped-down media browser for the terminal, in red and black, with an audio player and visualizer. It is written in Rust with
 [ratatui](https://ratatui.rs) (its only direct dependency) and uses
 [VLC](https://www.videolan.org/vlc/) for all playback and decoding. Release packages
 include their own copy of VLC, so nothing else needs to be installed.
@@ -10,7 +9,7 @@ include their own copy of VLC, so nothing else needs to be installed.
   preview of each section.
 - **Browser**: file list with type icons and sizes. The preview pane shows a thumbnail for
   videos and pictures, and an info pane shows type, size, format and date.
-- **Audio** plays inside the terminal in a Winamp-style stack:
+- **Audio** plays inside the terminal in a stack UI:
   - **Main window**: big time digits, a spectrum analyzer, a scrolling title, bitrate,
     volume, a seek bar and transport buttons.
   - **Equalizer**: preamp plus 10 bands (60 Hz – 16 kHz). It drives VLC's real equalizer
