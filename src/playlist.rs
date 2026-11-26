@@ -1,4 +1,4 @@
-//! Saved playlists: plain `.m3u8` files (the format VLC, Winamp and most
+//! Saved playlists: plain `.m3u8` files (the format VLC and most
 //! players use) in `<music folder>/Playlists` and `<videos folder>/Playlists`.
 //! Music and video playlists are kept separate.
 

@@ -234,4 +234,3 @@ Release packages also contain third-party software under its own licenses; see
   trademark of VideoLAN.
 - [ratatui](https://ratatui.rs) and [crossterm](https://github.com/crossterm-rs/crossterm)
   draw the terminal interface.
-- Inspired by Kodi and Winamp.

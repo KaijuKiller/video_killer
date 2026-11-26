@@ -193,7 +193,7 @@ impl Viz {
         self.fresh_column = false;
     }
 
-    /// Smoothed log-spaced bands with Winamp-style falling peaks.
+    /// Smoothed log-spaced bands with falling peaks.
     fn update_bars(&mut self, count: usize, dt: f32) {
         log_bands(&self.mags, self.rate, count, 35.0, 16000.0, &mut self.tmp);
         if self.bars.len() != count {

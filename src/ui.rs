@@ -301,7 +301,7 @@ fn draw_home(f: &mut Frame, app: &mut App, area: Rect) {
         }
     }
 
-    // Right side: contents of the selected section, Kodi style.
+    // Right side: contents of the selected section.
     let sel = items[app.home_sel];
     let up = sel.label().to_uppercase();
     let block = panel(&up, false);
@@ -597,7 +597,7 @@ pub fn draw_ascii(buf: &mut Buffer, area: Rect, t: &Thumb) {
     }
 }
 
-// --------------------------------------------------------------------- winamp player
+// --------------------------------------------------------------------- audio player
 
 const DIGITS: [[&str; 5]; 11] = [
     ["111", "101", "101", "101", "111"],

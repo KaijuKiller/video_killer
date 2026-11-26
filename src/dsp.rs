@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-/// VLC's 10 equalizer band centre frequencies (same layout as Winamp).
+/// VLC's 10 equalizer band centre frequencies.
 pub const EQ_FREQS: [f32; 10] = [60.0, 170.0, 310.0, 600.0, 1000.0, 3000.0, 6000.0, 12000.0, 14000.0, 16000.0];
 pub const EQ_LABELS: [&str; 10] = ["60", "170", "310", "600", "1K", "3K", "6K", "12K", "14K", "16K"];
 

@@ -1121,7 +1121,7 @@ impl App {
             a.fresh.resize(nbars, 0.0);
             self.viz.silence();
         }
-        // Winamp style falloff with peak caps (main window spectrum).
+        // Falloff with peak caps (main window spectrum).
         if a.bars.len() != nbars {
             a.bars = vec![0.0; nbars];
         }

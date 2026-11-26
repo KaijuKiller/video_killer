@@ -11,7 +11,7 @@
 pkgname=video-killer-bin
 pkgver=0.3.0
 pkgrel=1
-pkgdesc="Terminal media browser with a Winamp-style audio player, powered by a bundled VLC"
+pkgdesc="Terminal media browser with an audio player and visualizer, powered by a bundled VLC"
 arch=('x86_64' 'aarch64')
 url="https://github.com/KaijuKiller/video_killer"
 license=('MIT OR Apache-2.0' 'GPL-2.0-or-later' 'LGPL-2.1-or-later')

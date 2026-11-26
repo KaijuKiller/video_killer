@@ -144,7 +144,7 @@ pub fn list_dir(dir: &Path, cat: Category, show_hidden: bool) -> std::io::Result
     Ok(out)
 }
 
-/// Audio files in the same directory as `file` (the Winamp style playlist).
+/// Audio files in the same directory as `file` (the default playlist).
 pub fn sibling_audio(file: &Path) -> Vec<PathBuf> {
     let Some(dir) = file.parent() else { return vec![file.to_path_buf()] };
     let mut v: Vec<PathBuf> = fs::read_dir(dir)

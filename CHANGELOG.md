@@ -37,6 +37,6 @@ All notable changes to video_killer. Versions follow [Semantic Versioning](https
 
 ## [0.1.0] - initial version
 
-- Kodi-style browser with thumbnails (imgcat or ASCII art), Winamp-style audio player
+- Media browser with thumbnails (imgcat or ASCII art), audio player
   with spectrum, equalizer, waveform and playlist, fullscreen video with an
   auto-hiding progress bar, options menu.
