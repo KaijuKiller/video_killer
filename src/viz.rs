@@ -163,8 +163,8 @@ impl Viz {
             *v *= 0.8;
         }
         self.level *= 0.9;
-        for ch in 0..2 {
-            self.vu[ch] = (self.vu[ch] - 3.0).max(-60.0);
+        for v in self.vu.iter_mut() {
+            *v = (*v - 3.0).max(-60.0);
         }
     }
 
@@ -242,9 +242,9 @@ impl Viz {
                 continue;
             }
             let (mut mn, mut mx) = (0i32, 0i32);
-            for b in b0..b1.min(t.peaks.len()) {
-                mn = mn.min(t.peaks[b].0 as i32);
-                mx = mx.max(t.peaks[b].1 as i32);
+            for &(lo, hi) in &t.peaks[b0..b1.min(t.peaks.len())] {
+                mn = mn.min(lo as i32);
+                mx = mx.max(hi as i32);
             }
             let to_y = |v: i32| (((1.0 - v as f32 / gmax) / 2.0) * (dh - 1) as f32).round() as usize;
             br.vline(x, to_y(mx), to_y(mn), color);

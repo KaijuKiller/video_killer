@@ -8,7 +8,6 @@ license = "MIT OR Apache-2.0"
 authors = ["kaijukiller"]
 readme = "README.md"
 repository = "https://github.com/KaijuKiller/video_killer"
-homepage = "https://github.com/KaijuKiller/video_killer"
 keywords = ["tui", "media-player", "vlc", "ratatui", "visualizer"]
 categories = ["command-line-utilities", "multimedia"]
 exclude = ["/dist", "/packaging", "/.github"]

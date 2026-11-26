@@ -893,7 +893,7 @@ impl PcmStream {
                         let whole = pending.len() / 4 * 4;
                         let mut l = Vec::with_capacity(whole / 4);
                         let mut r = Vec::with_capacity(whole / 4);
-                        for f in pending[..whole].chunks_exact(4) {
+                        for f in pending[..whole].as_chunks::<4>().0 {
                             l.push(i16::from_le_bytes([f[0], f[1]]));
                             r.push(i16::from_le_bytes([f[2], f[3]]));
                         }
