@@ -1,0 +1,174 @@
+# Builds every release package, with the license files and the source code of
+# the bundled third-party software, and publishes a GitHub release.
+#
+# Release: bump the version in Cargo.toml and packaging/arch/PKGBUILD, add a
+# CHANGELOG.md section, commit, then push a tag "v<version>".
+# "Run workflow" in the Actions tab builds everything without publishing.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  VLC_VERSION: "3.0.21" # VideoLAN build bundled on Windows and macOS
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Version is consistent
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          p=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          [ "$v" = "$p" ] || { echo "::error::Cargo.toml $v != PKGBUILD $p"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "v$v" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version $v"; exit 1
+          fi
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no [$v] section"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64 # Raspberry Pi 4 / 5
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: VLC from current Ubuntu packages
+        # Up-to-date packages, so the bundled binaries match the source
+        # packages the archive serves (collected below).
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y vlc-bin vlc-plugin-base vlc-plugin-video-output patchelf
+      - name: Bundle
+        run: packaging/bundle-linux.sh
+      - name: Source code of the bundled software (GPL/LGPL)
+        run: |
+          v=${{ needs.version.outputs.version }}
+          packaging/collect-sources.sh dist/linux-${{ matrix.arch }}/video_killer/vlc/licenses/SOURCES.txt \
+            dist/video_killer-$v-linux-${{ matrix.arch }}-third-party-sources.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/video_killer-*-linux-${{ matrix.arch }}.tar.gz
+            dist/video_killer-*-linux-${{ matrix.arch }}-third-party-sources.tar
+          compression-level: 0
+
+  arch:
+    needs: [version, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: pkg
+      - name: makepkg (x86_64 and aarch64)
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y pacman-package-manager libarchive-tools zstd fakeroot
+          cp packaging/arch/PKGBUILD pkg/
+          cd pkg
+          for a in x86_64 aarch64; do
+            sed -e "s/^CARCH=.*/CARCH=\"$a\"/" -e "s/^CHOST=.*/CHOST=\"$a-unknown-linux-gnu\"/" \
+                -e "s/^PKGEXT=.*/PKGEXT='.pkg.tar.zst'/" /etc/makepkg.conf > makepkg-$a.conf
+            makepkg --config makepkg-$a.conf --nodeps --skipinteg -f
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: pkg/*.pkg.tar.zst
+          compression-level: 0
+
+  windows:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc-mingw-w64-x86-64 nsis
+      - name: Portable zip and installer, with VLC
+        run: BUNDLE_VLC=1 packaging/windows/build-windows.sh
+      - name: VLC source code (GPL)
+        run: curl -fL -o dist/vlc-$VLC_VERSION.tar.xz https://get.videolan.org/vlc/$VLC_VERSION/vlc-$VLC_VERSION.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/video_killer-*-windows-x86_64-portable.zip
+            dist/video_killer-*-windows-x86_64-setup.exe
+            dist/vlc-*.tar.xz
+          compression-level: 0
+
+  macos:
+    needs: version
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Universal binaries, VLC.app, tarball and installer
+        run: packaging/macos/bundle-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/video_killer-*-macos-universal.tar.gz
+            dist/video_killer-*-macos-universal.pkg
+          compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [version, linux, arch, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums and release notes
+        run: |
+          v=${{ needs.version.outputs.version }}
+          (cd out && sha256sum * > SHA256SUMS)
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ### Third-party software and source code
+          Release packages include VLC media player (GNU GPL v2+ / LGPL v2.1+) and the libraries it uses,
+          unmodified. Their license files are in each package (`vlc/licenses`, `THIRD-PARTY-NOTICES.md`);
+          the complete corresponding source code is attached below
+          (`*-third-party-sources.tar` for Linux, `vlc-*.tar.xz` for Windows and macOS).
+          EOF
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: video_killer ${{ needs.version.outputs.version }}
+          body_path: notes.md
+          files: out/*

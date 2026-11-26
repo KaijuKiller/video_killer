@@ -1,0 +1,48 @@
+# Checks for every push and pull request.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-gnu, aarch64-apple-darwin
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy (Linux, standard and offline builds)
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features offline -- -D warnings
+      - name: Clippy (Windows and macOS code)
+        run: |
+          cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings
+          cargo clippy --locked --target aarch64-apple-darwin --features offline -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: THIRD-PARTY-LICENSES.txt is up to date
+        run: |
+          python3 packaging/third_party_licenses.py /tmp/licenses.txt
+          diff -u THIRD-PARTY-LICENSES.txt /tmp/licenses.txt ||
+            { echo "::error::Run packaging/third_party_licenses.py and commit THIRD-PARTY-LICENSES.txt"; exit 1; }
+
+  msrv:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88
+      - run: cargo check --locked && cargo check --locked --features offline

@@ -1,0 +1,8 @@
+/target
+/dist
+*.tar
+*.tar.gz
+*.pkg.tar.zst
+*.zip
+*.exe
+.DS_Store

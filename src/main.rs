@@ -1,0 +1,102 @@
+//! video_killer — a terminal media browser powered by VLC.
+
+mod app;
+mod config;
+mod dsp;
+mod media;
+mod offline;
+mod playlist;
+mod thumbs;
+mod ui;
+mod viz;
+mod vlc;
+
+use std::io::Write;
+use std::time::Duration;
+
+use ratatui::crossterm::cursor::MoveTo;
+use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::queue;
+use ratatui::layout::Rect;
+
+fn main() -> std::io::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("video_killer — terminal media browser (VLC backend)\n\nusage: video_killer [FILE|DIR]");
+        return Ok(());
+    }
+    let mut app = app::App::new();
+    if let Some(arg) = args.first() {
+        let p = std::fs::canonicalize(arg).unwrap_or_else(|_| arg.into());
+        if p.is_dir() {
+            app.browser.cat = media::Category::Files;
+            app.load_dir(p, None);
+            app.screen = app::Screen::Browser;
+        } else if p.is_file() {
+            if let Some(dir) = p.parent() {
+                app.browser.cat = media::Category::Files;
+                app.load_dir(dir.to_path_buf(), Some(&p));
+                app.screen = app::Screen::Browser;
+            }
+            match media::kind_of(&p) {
+                media::Kind::Audio => app.play_audio(p),
+                k @ (media::Kind::Video | media::Kind::Image) => app.play_video(p, k),
+                media::Kind::Playlist => app.open_playlist_file(&p),
+                _ => {}
+            }
+        }
+    }
+
+    let mut terminal = ratatui::init();
+    let result = run(&mut terminal, &mut app);
+    ratatui::restore();
+    // Players and decoders are stopped by their Drop impls.
+    drop(app);
+    result
+}
+
+fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::Result<()> {
+    // The inline image currently drawn on screen (file, area).
+    let mut shown_image: Option<(std::path::PathBuf, Rect)> = None;
+    loop {
+        app.tick();
+        app.image_req = None;
+        terminal.draw(|f| ui::draw(f, app))?;
+
+        // imgcat thumbnails are drawn on top of the ratatui frame.
+        let want = app.image_req.take();
+        let want_key = want.as_ref().map(|(t, r)| (t.image_file.clone(), *r));
+        if want_key != shown_image {
+            if shown_image.is_some() {
+                // Wipe the old image: full repaint.
+                terminal.clear()?;
+                terminal.draw(|f| ui::draw(f, app))?;
+                app.image_req = None;
+            }
+            if let Some((thumb, r)) = want {
+                let bytes = app.thumbs.inline_bytes(&thumb, r.width, r.height).to_vec();
+                let mut out = std::io::stdout();
+                queue!(out, MoveTo(r.x, r.y))?;
+                out.write_all(&bytes)?;
+                out.flush()?;
+            }
+            shown_image = want_key;
+        }
+
+        let timeout = if app.screen == app::Screen::Player { 33 } else { 100 };
+        if event::poll(Duration::from_millis(timeout))? {
+            match event::read()? {
+                Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
+                Event::Resize(..) => {
+                    app.on_resize();
+                    shown_image = None;
+                    terminal.clear()?;
+                }
+                _ => {}
+            }
+        }
+        if app.quit {
+            return Ok(());
+        }
+    }
+}
