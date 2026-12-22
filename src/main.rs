@@ -6,6 +6,9 @@ mod dsp;
 mod media;
 mod offline;
 mod playlist;
+#[cfg(test)]
+mod snapshot;
+mod theme;
 mod thumbs;
 mod ui;
 mod viz;
@@ -15,7 +18,7 @@ use std::io::Write;
 use std::time::Duration;
 
 use ratatui::crossterm::cursor::MoveTo;
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
 use ratatui::crossterm::queue;
 use ratatui::layout::Rect;
 
@@ -48,7 +51,15 @@ fn main() -> std::io::Result<()> {
     }
 
     let mut terminal = ratatui::init();
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+    // Leave mouse reporting off if we panic (ratatui's hook restores the rest).
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableMouseCapture);
+        hook(info);
+    }));
     let result = run(&mut terminal, &mut app);
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     // Players and decoders are stopped by their Drop impls.
     drop(app);
@@ -83,10 +94,11 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
             shown_image = want_key;
         }
 
-        let timeout = if app.screen == app::Screen::Player { 33 } else { 100 };
+        let timeout = app.frame_ms();
         if event::poll(Duration::from_millis(timeout))? {
             match event::read()? {
                 Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
+                Event::Mouse(m) => app.on_mouse(m),
                 Event::Resize(..) => {
                     app.on_resize();
                     shown_image = None;

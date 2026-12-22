@@ -5,8 +5,14 @@ A stripped-down media browser for the terminal, in red and black, with an audio 
 [VLC](https://www.videolan.org/vlc/) for all playback and decoding. Release packages
 include their own copy of VLC, so nothing else needs to be installed.
 
-- **Home**: Videos, Music, Pictures, Files, Playlists, Now Playing, Options and Exit, with a
-  preview of each section.
+- **Home**: numbered places (Videos, Music, Pictures, Files, Playlists, Now playing) with a
+  preview of each, under the video_killer logo. The Options button sits top right; `F2`
+  opens a menu with everything else.
+- **Look**: themes Entropy (red and black, the default), Cobalt, Emerald, Amber, Amethyst
+  and Mono, each in a calm or a Bright variant, and six logo styles. On Entropy_OS the
+  System theme follows the desktop's palette. Motion can be turned off.
+- **Mouse**: click to select, double-click to open, the wheel scrolls; the seek bar and
+  transport buttons are clickable.
 - **Browser**: file list with type icons and sizes. The preview pane shows a thumbnail for
   videos and pictures, and an info pane shows type, size, format and date.
 - **Audio** plays inside the terminal in a stack UI:
@@ -33,7 +39,9 @@ include their own copy of VLC, so nothing else needs to be installed.
   picture; any key brings the bar back. `f` toggles fullscreen and `Esc` leaves it,
   without restarting the video. Video playlists play in a single window.
   - **Experimental:** Options → "Video inside terminal (beta)" draws the video inside the
-    terminal window instead, with the app's own controls under the picture. It only works
+    terminal window instead, with the app's own controls under the picture. They slide
+    away after "Hide controls after" (Off, 2, 3, 5 or 10 s) and come back on any key or
+    mouse movement. It only works
     in an X11 session, in terminals that set `WINDOWID` (xterm, urxvt, alacritty, kitty, st,
     WezTerm). It is unavailable on Wayland desktops, macOS and Windows. In this mode `f`
     switches to VLC's fullscreen window, which restarts the player at the same position.
@@ -141,15 +149,18 @@ What it does (see `src/offline.rs`):
 
 ## Keys
 
-Press `?` on any screen for the full list.
+Press `F1` (or `?`) on any screen for the full list.
 
 | Where | Keys |
 |---|---|
-| Browser | `↑↓`/`jk` move · `Enter`/`→` open or play · `←`/`Backspace` parent · `.` hidden files · `n` now playing · `Space` pause music · `p` play folder · `a` add to playlist · `Esc` home |
+| Anywhere | `F1` help · `F2`/`Ctrl+P` menu · `o` options · `q` quit · `Ctrl+Q` quit from anywhere |
+| Home | `↑↓`/`jk` move · `Enter` open · `1`–`9` jump to a place · `n` now playing |
+| Browser | `↑↓`/`jk` move · `Enter`/`→` open or play · `←`/`Backspace` parent · `/` filter · `1`–`9` jump to a place · `.` hidden files · `n` now playing · `Space` pause music · `p` play folder · `a` add to playlist · `Esc` clear filter, then home |
 | Audio | `z x c v b` prev/play/pause/stop/next · `Space` pause · `←→` `[ ]` seek · `< >` big seek · `+ -` volume · `Tab` focus main/EQ/playlist · `e` EQ on/off · `p` next preset · `s` shuffle · `r` repeat off/all/one · `t` remaining time · `a` add to playlist · `1 2 3` toggle EQ/visualizer/playlist · `Esc` back (music keeps playing) |
 | Equalizer focus | `←→` pick band · `↑↓` ±1 dB · `0` reset band |
 | Visualizer (audio player) | `w` / `W` next / previous style · `f` fullscreen on/off · `Esc` leave fullscreen |
-| Playlists screen | `Tab` music/video · `Enter` play · `→`/`←` into/out of items · `n` new · `r` rename · `d` delete playlist or item · `Shift+↑↓` (or `K`/`J`) move item · `s` shuffle · `m` repeat |
+| Playlists screen | `1`/`2` music/video · `Tab` or `→`/`←` into/out of items · `Enter` play · `n` new · `e` rename · `d` delete playlist or item · `Shift+↑↓` (or `K`/`J`) move item · `s` shuffle · `r` repeat |
+| Options | `Tab`/`→` into the page, `Esc` back to the categories · `1`–`5` category · `←→` change · `Enter` edit |
 | Video | `Space` pause · `←→` seek · `PgUp/PgDn` big seek · `↑↓` volume · `n`/`p` next/previous (playlists) · `s` shuffle · `r` repeat · `f` fullscreen on/off · `Esc` leave fullscreen · `q` stop |
 
 ## How it works
@@ -186,6 +197,7 @@ Release packages (each script writes to `dist/`):
 | Linux x86_64 | `packaging/bundle-linux.sh` (on Ubuntu 24.04 with VLC and `patchelf` installed) | portable tarball with a private VLC |
 | Raspberry Pi (aarch64), cross-built | `packaging/arm64-sysroot.sh /tmp/arm64` then `ARCH=aarch64 SYSROOT=/tmp/arm64 packaging/bundle-linux.sh` | portable tarball |
 | Arch Linux / Arch Linux ARM | `cd packaging/arch && makepkg -si` (with the tarball next to the PKGBUILD) | `video-killer-bin-*.pkg.tar.zst` |
+| Nix / NixOS (uses nixpkgs' VLC) | `nix build` (or `nix build .#offline`), `nix run github:KaijuKiller/video_killer` | `result/bin/video_killer`, desktop entry and icons |
 | Windows x64 (built on Linux with MinGW-w64 and NSIS) | `BUNDLE_VLC=1 packaging/windows/build-windows.sh` | portable zip and `setup.exe` |
 | macOS (universal, on a Mac) | `packaging/macos/bundle-macos.sh` | tarball and `.pkg` |
 | Source of the bundled VLC (Linux) | `packaging/collect-sources.sh <bundle>/vlc/licenses/SOURCES.txt <out.tar>` | the exact Ubuntu source packages |

@@ -613,7 +613,7 @@ impl Player {
         }
         c.env("VK_CMD", &cmd_path)
             .env("VK_OSD", if o.video && o.embed.is_none() { "1" } else { "0" })
-            .env("VK_OSD_TIMEOUT", o.osd_timeout.to_string())
+            .env("VK_OSD_TIMEOUT", if o.osd_timeout == 0 { "86400".to_string() } else { o.osd_timeout.to_string() })
             .env("VK_BAR_CELLS", o.bar_cells.to_string());
 
         let mut child = spawn_vlc(vlc, true, |cmd| {

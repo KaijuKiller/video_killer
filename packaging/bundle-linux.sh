@@ -85,6 +85,11 @@ cp "$APP" "$OUT/video_killer"
 cp "$APP_OFF" "$OUT/video_killer_offline"
 cp "$ROOT/README.md" "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/THIRD-PARTY-NOTICES.md" "$OUT/"
 python3 "$ROOT/packaging/third_party_licenses.py" "$OUT/THIRD-PARTY-LICENSES.txt"
+# Desktop entries and icons, laid out as under /usr (share/applications, share/icons).
+install -Dm644 "$ROOT/packaging/linux/video_killer.desktop" "$OUT/share/applications/video_killer.desktop"
+install -Dm644 "$ROOT/packaging/linux/video_killer_offline.desktop" "$OUT/share/applications/video_killer_offline.desktop"
+mkdir -p "$OUT/share/icons"
+cp -a "$ROOT/assets/icons/hicolor" "$OUT/share/icons/"
 
 echo "== copying VLC"
 cp "$VLC_BIN" "$B/bin/vlc"

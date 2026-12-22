@@ -39,7 +39,9 @@ package() {
     ln -s /opt/video_killer/video_killer "$pkgdir/usr/bin/video_killer"
     ln -s /opt/video_killer/video_killer_offline "$pkgdir/usr/bin/video_killer_offline"
 
-    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/video_killer.desktop" <<EOF
+    # Desktop entries and icons (Icon=video_killer, OS10 style).
+    install -Dm644 -t "$pkgdir/usr/share/applications" "$srcdir"/video_killer/share/applications/*.desktop
+    cp -a "$srcdir/video_killer/share/icons" "$pkgdir/usr/share/"
 [Desktop Entry]
 Type=Application
 Name=video_killer

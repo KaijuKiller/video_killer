@@ -29,12 +29,6 @@ impl PlKind {
             PlKind::Video => Kind::Video,
         }
     }
-    pub fn other(self) -> PlKind {
-        match self {
-            PlKind::Music => PlKind::Video,
-            PlKind::Video => PlKind::Music,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

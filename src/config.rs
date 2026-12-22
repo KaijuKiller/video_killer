@@ -121,6 +121,13 @@ pub struct Config {
     pub video_loop: LoopMode,
     /// Visualizer style shown in the waveform panel (index into viz::STYLES).
     pub viz_style: usize,
+    /// Colour theme (style guide F2) and its Bright variant.
+    pub theme: crate::theme::Theme,
+    pub bright: bool,
+    /// Home screen logo style (index into ui::LOGO_STYLES; 0 = red, follows the theme).
+    pub logo_style: usize,
+    /// Animations (sliding controls, marquee, blinking): off holds everything still.
+    pub motion: bool,
 }
 
 pub fn home_dir() -> PathBuf {
@@ -159,6 +166,15 @@ impl Default for Config {
             video_shuffle: false,
             video_loop: LoopMode::Off,
             viz_style: 0,
+            // On Entropy_OS (a desktop palette exists) apps follow the desktop.
+            theme: if crate::theme::desktop_has_palette() {
+                crate::theme::Theme::System
+            } else {
+                crate::theme::Theme::Entropy
+            },
+            bright: false,
+            logo_style: 0,
+            motion: true,
         }
     }
 }
@@ -204,7 +220,7 @@ impl Config {
                 "embed_video" => c.embed_video = bool_val(v),
                 "x11_output" => c.x11_output = bool_val(v),
                 "bar_below" => c.bar_below = bool_val(v),
-                "osd_timeout" => c.osd_timeout = v.parse().unwrap_or(3).clamp(1, 30),
+                "osd_timeout" => c.osd_timeout = v.parse().unwrap_or(3).min(30),
                 "thumbnails" => c.thumb_mode = ThumbMode::parse(v),
                 "show_hidden" => c.show_hidden = bool_val(v),
                 "seek_step" => c.seek_step = v.parse().unwrap_or(10).clamp(1, 600),
@@ -220,6 +236,14 @@ impl Config {
                 "video_shuffle" => c.video_shuffle = bool_val(v),
                 "video_loop" => c.video_loop = LoopMode::parse(v),
                 "viz_style" => c.viz_style = v.parse().unwrap_or(0),
+                "theme" => {
+                    if let Some((t, b)) = crate::theme::Theme::parse(v) {
+                        c.theme = t;
+                        c.bright = b;
+                    }
+                }
+                "logo_style" => c.logo_style = v.parse().unwrap_or(0),
+                "motion" => c.motion = bool_val(v),
                 "eq_bands" => {
                     for (i, b) in v.split_whitespace().take(10).enumerate() {
                         c.eq_bands[i] = b.parse().unwrap_or(0.0);
@@ -237,6 +261,20 @@ impl Config {
         c
     }
 
+    /// The `theme` value as the style guide names it: "cobalt", "cobalt bright", "system".
+    pub fn theme_value(&self) -> String {
+        if self.bright && self.theme != crate::theme::Theme::System {
+            format!("{} bright", self.theme.key())
+        } else {
+            self.theme.key().to_string()
+        }
+    }
+
+    /// Seconds before video controls hide; None = never (option "Off").
+    pub fn hide_after(&self) -> Option<u32> {
+        (self.osd_timeout > 0).then_some(self.osd_timeout)
+    }
+
     pub fn save(&self) {
         let dir = config_dir();
         let _ = fs::create_dir_all(&dir);
@@ -246,7 +284,8 @@ impl Config {
              config_version={CONFIG_VERSION}\nstart_fullscreen={}\nembed_video={}\nx11_output={}\nbar_below={}\nosd_timeout={}\nthumbnails={}\nshow_hidden={}\n\
              seek_step={}\nvolume={}\nmusic_dir={}\nvideo_dir={}\npictures_dir={}\n\
              vlc_path={}\neq_enabled={}\neq_preamp={:.1}\neq_bands={}\n\
-             music_shuffle={}\nmusic_loop={}\nvideo_shuffle={}\nvideo_loop={}\nviz_style={}\n",
+             music_shuffle={}\nmusic_loop={}\nvideo_shuffle={}\nvideo_loop={}\nviz_style={}\n\
+             theme={}\nlogo_style={}\nmotion={}\n",
             self.start_fullscreen,
             self.embed_video,
             self.x11_output,
@@ -268,6 +307,9 @@ impl Config {
             self.video_shuffle,
             self.video_loop.key(),
             self.viz_style,
+            self.theme_value(),
+            self.logo_style,
+            self.motion,
         );
         let _ = fs::write(dir.join("config"), text);
     }

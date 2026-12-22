@@ -2,6 +2,30 @@
 
 All notable changes to video_killer. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Entropy restyle**: a top bar with the path and clock, an Options button, panes with
+  counts, a status bar and key hints on every screen, popups titled in their border.
+- **Themes**: Entropy (default), Cobalt, Emerald, Amber, Amethyst and Mono, each calm or
+  Bright, plus System, which follows Entropy_OS's palette and reloads on `SIGUSR1`.
+- **Logo styles**: red (default), colour bars, rainbow, SMPTE, test-card strip and
+  outline, with a preview in Options.
+- **Motion** option (blinking pause, scrolling title, sliding controls).
+- **Hide controls after** (Off, 2, 3, 5, 10 s): the in-terminal video controls slide away
+  when idle and return on a key or mouse movement.
+- **Mouse** support: click, double-click, wheel, clickable seek bar and buttons.
+- **Keys**: `F2`/`Ctrl+P` menu, `Ctrl+Q` quit anywhere, `1`–`9` places, `/` filter.
+- Options grouped into Appearance, Playback, Video, Folders and Advanced.
+- App icon, offline icon and playlist icon (with copies for each theme), desktop entries
+  in the Linux tarball and Arch package, and a Nix flake.
+
+### Changed
+- Playlists screen: `e` renames and `r` repeats (was `r` and `m`), `1`/`2` switch between
+  music and video and `Tab` moves between the panes.
+- `Esc` no longer leaves the app from the home screen.
+- Error messages are shown in the error colour.
+
 ## [0.3.0] - first public release
 
 ### Added

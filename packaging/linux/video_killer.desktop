@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=video_killer
+Comment=Terminal media browser and player
+Exec=video_killer %F
+Icon=video_killer
+Terminal=true
+Categories=AudioVideo;Audio;Video;Player;
+Keywords=music;video;player;vlc;terminal;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;audio/x-mpegurl;audio/x-scpls;

@@ -15,7 +15,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use crate::dsp::{Analyzer, Rng, log_bands};
-use crate::ui::{BG, MUTED, RED, RED_DARK, RED_DIM, RED_HI, WHITE};
+use crate::theme::pal;
 
 pub const STYLES: [&str; 10] = [
     "Waveform",
@@ -177,7 +177,7 @@ impl Viz {
         if area.width < 4 || area.height < 1 {
             return;
         }
-        buf.set_style(area, Style::new().bg(BG));
+        buf.set_style(area, Style::new().bg(pal().bg));
         match self.style {
             0 => self.draw_waveform(buf, area, track),
             1 => self.draw_spectrum(buf, area, dt),
@@ -229,15 +229,15 @@ impl Viz {
             let b0 = x * total / dw;
             let b1 = ((x + 1) * total / dw).max(b0 + 1);
             let color = if x / 2 == head / 2 {
-                WHITE
+                pal().hot
             } else if x < head {
-                RED_HI
+                pal().bright
             } else {
-                RED_DIM
+                pal().mid
             };
             if b0 >= t.peaks.len() {
                 if x % 4 == 0 {
-                    br.set(x, dh / 2, RED_DARK);
+                    br.set(x, dh / 2, pal().bar);
                 }
                 continue;
             }
@@ -252,9 +252,9 @@ impl Viz {
         br.render(buf, over);
         if scope.height > 0 {
             self.scope_line(buf, scope);
-            put(buf, area.x, scope.y, "scope", Style::new().fg(MUTED).bg(BG), area.right());
+            put(buf, area.x, scope.y, "scope", Style::new().fg(pal().muted).bg(pal().bg), area.right());
         }
-        put(buf, area.x, over.y, "track", Style::new().fg(MUTED).bg(BG), area.right());
+        put(buf, area.x, over.y, "track", Style::new().fg(pal().muted).bg(pal().bg), area.right());
     }
 
     fn scope_line(&self, buf: &mut Buffer, area: Rect) {
@@ -262,7 +262,7 @@ impl Viz {
         let (dw, dh) = (br.dots_w(), br.dots_h());
         if self.scope.is_empty() {
             for x in (0..dw).step_by(2) {
-                br.set(x, dh / 2, RED_DARK);
+                br.set(x, dh / 2, pal().bar);
             }
         } else {
             // Mild auto-gain so quiet passages stay readable (max 4x).
@@ -273,7 +273,7 @@ impl Viz {
                 let raw = self.scope[x * self.scope.len() / dw];
                 let v = (raw * gain).clamp(-1.0, 1.0);
                 let y = (((1.0 - v) / 2.0) * (dh - 1) as f32).round() as usize;
-                let c = if raw.abs() > 0.6 { Color::Rgb(255, 170, 150) } else { RED_HI };
+                let c = if raw.abs() > 0.6 { pal().hot } else { pal().bright };
                 match prev {
                     Some(p) => br.vline(x, p, y, c),
                     None => br.set(x, y, c),
@@ -304,11 +304,11 @@ impl Viz {
                 let (mut ch, mut fg) = (EIGHTHS[fill], gradient(row as f32 / h.max(1) as f32));
                 if fill < 8 && pk > level && pk / 8 == row {
                     ch = if pk % 8 < 4 { '▁' } else { '▔' };
-                    fg = Color::Rgb(255, 210, 200);
+                    fg = pal().hot;
                 }
                 for dx in 0..bw {
                     if let Some(c) = buf.cell_mut((x + dx, y)) {
-                        c.set_char(ch).set_fg(fg).set_bg(BG);
+                        c.set_char(ch).set_fg(fg).set_bg(pal().bg);
                     }
                 }
             }
@@ -364,7 +364,7 @@ impl Viz {
         let mut br = Braille::new(area);
         let (dw, dh) = (br.dots_w(), br.dots_h());
         for x in (0..dw).step_by(3) {
-            br.set(x, dh / 2, RED_DARK);
+            br.set(x, dh / 2, pal().bar);
         }
         br.render(buf, area);
         self.scope_line(buf, area);
@@ -380,13 +380,13 @@ impl Viz {
         // faint reference ring
         for i in 0..90 {
             let a = i as f32 / 90.0 * 2.0 * PI;
-            br.set((cx + a.cos() * r0) as usize, (cy + a.sin() * r0) as usize, RED_DARK);
+            br.set((cx + a.cos() * r0) as usize, (cy + a.sin() * r0) as usize, pal().bar);
         }
         if !self.scope.is_empty() {
             let peak = self.scope.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             let gain = (0.9 / peak.max(0.2)).min(4.0);
             let n = self.scope.len();
-            let color = if self.beat > 0.5 { Color::Rgb(255, 200, 190) } else { RED_HI };
+            let color = if self.beat > 0.5 { pal().hot } else { pal().bright };
             let point = |i: usize| {
                 let a = i as f32 / n as f32 * 2.0 * PI + self.phase;
                 let r = r0 + (self.scope[i % n] * gain).clamp(-1.0, 1.0) * (rmax - r0);
@@ -426,44 +426,51 @@ impl Viz {
                     area.x,
                     y + row,
                     if row == mh / 2 { name } else { " " },
-                    Style::new().fg(RED_HI).bg(BG),
+                    Style::new().fg(pal().bright).bg(pal().bg),
                     area.right(),
                 );
                 for i in 0..mw {
                     let db = col_db(i);
                     let lit = db <= level;
                     let color = if db > -3.0 {
-                        Color::Rgb(255, 225, 215)
+                        pal().hot
                     } else if db > -9.0 {
-                        RED_HI
+                        pal().bright
                     } else if db > -20.0 {
-                        RED
+                        pal().accent
                     } else {
-                        RED_DIM
+                        pal().mid
                     };
                     let (ch, fg) = if lit {
                         ('█', color)
                     } else if i + 1 == peak_col.max(1) && peak > MIN_DB {
-                        ('▌', WHITE)
+                        ('▌', pal().hot)
                     } else {
-                        ('·', RED_DARK)
+                        ('·', pal().bar)
                     };
                     if let Some(c) = buf.cell_mut((x0 + i, y + row)) {
-                        c.set_char(ch).set_fg(fg).set_bg(BG);
+                        c.set_char(ch).set_fg(fg).set_bg(pal().bg);
                     }
                 }
             }
             let txt = if level <= MIN_DB { "  -inf".to_string() } else { format!("{level:>+5.1}") };
-            put(buf, x0 + mw + 1, y + mh / 2, &format!("{txt} dB"), Style::new().fg(RED).bg(BG), area.right());
+            put(
+                buf,
+                x0 + mw + 1,
+                y + mh / 2,
+                &format!("{txt} dB"),
+                Style::new().fg(pal().accent).bg(pal().bg),
+                area.right(),
+            );
         }
         // dB scale between the two meters
         let sy = y0 + mh;
-        put(buf, x0, sy, &"─".repeat(mw as usize), Style::new().fg(RED_DARK).bg(BG), area.right());
+        put(buf, x0, sy, &"─".repeat(mw as usize), Style::new().fg(pal().bar).bg(pal().bg), area.right());
         for db in [-48.0f32, -36.0, -24.0, -18.0, -12.0, -6.0, -3.0, 0.0] {
             let x = x0 + (((db - MIN_DB) / -MIN_DB) * (mw - 1) as f32) as u16;
             let label = format!("{}", db as i32);
             let lx = x.saturating_sub(label.len() as u16 / 2).max(x0);
-            put(buf, lx, sy, &label, Style::new().fg(MUTED).bg(BG), x0 + mw);
+            put(buf, lx, sy, &label, Style::new().fg(pal().muted).bg(pal().bg), x0 + mw);
         }
     }
 
@@ -534,13 +541,13 @@ impl Viz {
                 continue;
             }
             let color = if nz < 0.25 {
-                WHITE
+                pal().hot
             } else if nz < 0.5 {
-                Color::Rgb(255, 150, 140)
+                pal().bright
             } else if nz < 0.75 {
-                RED
+                pal().accent
             } else {
-                RED_DIM
+                pal().mid
             };
             if nz < 0.5 {
                 // streaks for near stars, longer when the music is loud
@@ -593,36 +600,36 @@ fn put(buf: &mut Buffer, x: u16, y: u16, s: &str, style: Style, max_x: u16) {
 /// Bar color by height (bottom dark red → top near white).
 fn gradient(frac: f32) -> Color {
     if frac < 0.35 {
-        RED_DIM
+        pal().mid
     } else if frac < 0.7 {
-        RED
+        pal().accent
     } else if frac < 0.9 {
-        RED_HI
+        pal().bright
     } else {
-        Color::Rgb(255, 170, 150)
+        pal().hot
     }
 }
 
-/// Black → dark red → red → orange → near white.
+/// Heat ramp for fire, spectrogram and tunnel: void → bar → accent → bright → hot → near white,
+/// in the theme's colours.
 pub fn heat_color(v: f32) -> Color {
-    const STOPS: [(f32, [f32; 3]); 6] = [
-        (0.0, [0.0, 0.0, 0.0]),
-        (0.2, [70.0, 0.0, 8.0]),
-        (0.45, [190.0, 12.0, 24.0]),
-        (0.7, [250.0, 60.0, 30.0]),
-        (0.88, [255.0, 160.0, 70.0]),
-        (1.0, [255.0, 240.0, 210.0]),
+    let p = pal();
+    let stops = [
+        (0.0, p.void),
+        (0.2, p.bar),
+        (0.45, p.accent),
+        (0.7, p.bright),
+        (0.88, p.hot),
+        (1.0, Color::Rgb(255, 244, 236)),
     ];
     let v = v.clamp(0.0, 1.0);
-    for w in STOPS.windows(2) {
+    for w in stops.windows(2) {
         let ((a, ca), (b, cb)) = (w[0], w[1]);
         if v <= b {
-            let t = (v - a) / (b - a);
-            let c = |i: usize| (ca[i] + (cb[i] - ca[i]) * t) as u8;
-            return Color::Rgb(c(0), c(1), c(2));
+            return crate::theme::mix(ca, cb, (v - a) / (b - a));
         }
     }
-    Color::Rgb(255, 240, 210)
+    stops[5].1
 }
 
 /// Pixel canvas made of half-block characters: 2 square-ish pixels per cell.
@@ -635,7 +642,7 @@ struct Pixels {
 impl Pixels {
     fn new(r: Rect) -> Self {
         let (w, h) = (r.width as usize, r.height as usize * 2);
-        Pixels { w, h, px: vec![BG; w * h] }
+        Pixels { w, h, px: vec![pal().bg; w * h] }
     }
     fn set(&mut self, x: usize, y: usize, c: Color) {
         if x < self.w && y < self.h {
@@ -666,7 +673,7 @@ pub struct Braille {
 impl Braille {
     pub fn new(r: Rect) -> Self {
         let n = r.width as usize * r.height as usize;
-        Braille { w: r.width as usize, h: r.height as usize, bits: vec![0; n], color: vec![RED; n] }
+        Braille { w: r.width as usize, h: r.height as usize, bits: vec![0; n], color: vec![pal().accent; n] }
     }
     pub fn dots_w(&self) -> usize {
         self.w * 2
@@ -709,7 +716,7 @@ impl Braille {
                 }
                 let ch = char::from_u32(0x2800 + self.bits[i] as u32).unwrap_or(' ');
                 if let Some(c) = buf.cell_mut((r.x + cx as u16, r.y + cy as u16)) {
-                    c.set_char(ch).set_fg(self.color[i]).set_bg(BG);
+                    c.set_char(ch).set_fg(self.color[i]).set_bg(pal().bg);
                 }
             }
         }
@@ -758,6 +765,6 @@ mod tests {
     #[test]
     fn heat_palette_ends() {
         assert_eq!(heat_color(0.0), Color::Rgb(0, 0, 0));
-        assert_eq!(heat_color(1.0), Color::Rgb(255, 240, 210));
+        assert_eq!(heat_color(1.0), Color::Rgb(255, 244, 236));
     }
 }
