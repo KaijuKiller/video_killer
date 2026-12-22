@@ -13,7 +13,7 @@ Target amd64-unicode
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.3.0"
+  !define VERSION "0.4.0"
 !endif
 !ifndef VLC_VERSION
   !define VLC_VERSION "3.0.21"

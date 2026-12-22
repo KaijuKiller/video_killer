@@ -9,7 +9,7 @@
 # Arch's own vlc package: the bundled VLC is private to video_killer.
 
 pkgname=video-killer-bin
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Terminal media browser with an audio player and visualizer, powered by a bundled VLC"
 arch=('x86_64' 'aarch64')

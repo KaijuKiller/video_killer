@@ -2,7 +2,7 @@
 
 All notable changes to video_killer. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - Entropy restyle
 
 ### Added
 - **Entropy restyle**: a top bar with the path and clock, an Options button, panes with
