@@ -891,7 +891,7 @@ fn draw_preview(f: &mut Frame, app: &mut App, kind: Kind, path: &std::path::Path
         }
         match app.thumbs.get(path, kind) {
             ThumbState::Ready(t) => {
-                if app.inline_images {
+                if app.image_proto.is_some() {
                     app.image_req = Some((t, area));
                 } else {
                     draw_ascii(f.buffer_mut(), area, &t);
@@ -971,7 +971,7 @@ fn draw_preview(f: &mut Frame, app: &mut App, kind: Kind, path: &std::path::Path
     }
 }
 
-/// Coloured ASCII art thumbnail (fallback when the terminal has no imgcat).
+/// Coloured ASCII art thumbnail (fallback when the terminal shows no images).
 pub fn draw_ascii(buf: &mut Buffer, area: Rect, t: &Thumb) {
     const RAMP: &[u8] = b" .:-=+*#%@";
     let aspect = t.w as f32 / t.h as f32;

@@ -17,6 +17,9 @@ All notable changes to video_killer. Versions follow [Semantic Versioning](https
 - **Mouse** support: click, double-click, wheel, clickable seek bar and buttons.
 - **Keys**: `F2`/`Ctrl+P` menu, `Ctrl+Q` quit anywhere, `1`–`9` places, `/` filter.
 - Options grouped into Appearance, Playback, Video, Folders and Advanced.
+- **Kitty and Ghostty previews**: video and picture previews are shown as real images
+  through the kitty graphics protocol (they were ASCII art there), sharper than before
+  (up to 1280×720). Options → Thumbnails has a matching "Kitty graphics" choice.
 - App icon, offline icon and playlist icon (with copies for each theme), desktop entries
   in the Linux tarball and Arch package, and a Nix flake.
 

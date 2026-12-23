@@ -1,6 +1,7 @@
 //! Thumbnails: VLC grabs a frame (video or picture) through its `yuv` video
 //! output, we downscale it to a small RGB image cached on disk. It is shown
-//! either through `imgcat` (iTerm2 inline images) or as coloured ASCII art.
+//! as a real image (kitty graphics protocol in Kitty and Ghostty, iTerm2
+//! inline images elsewhere) or as coloured ASCII art.
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -19,6 +20,19 @@ use crate::vlc;
 
 const MAX_W: usize = 320;
 const MAX_H: usize = 240;
+/// Largest PNG kept for real-image previews (fits a full-height preview pane
+/// on a 4K screen without looking soft).
+const PNG_MAX_W: usize = 1280;
+const PNG_MAX_H: usize = 720;
+
+/// How the terminal draws images.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Proto {
+    /// Kitty graphics protocol (Kitty, Ghostty).
+    Kitty,
+    /// iTerm2 inline images (iTerm2, WezTerm, Konsole, VS Code, ...).
+    Iterm,
+}
 
 pub struct Thumb {
     pub w: usize,
@@ -29,6 +43,8 @@ pub struct Thumb {
     pub src_h: usize,
     /// Image file handed to imgcat (original picture, or a generated PNG).
     pub image_file: PathBuf,
+    /// Generated PNG of the frame or picture, up to PNG_MAX_W x PNG_MAX_H.
+    pub png_file: PathBuf,
 }
 
 #[derive(Clone)]
@@ -41,8 +57,8 @@ pub enum ThumbState {
 pub struct Thumbs {
     states: Arc<Mutex<HashMap<PathBuf, ThumbState>>>,
     tx: Option<Sender<(PathBuf, Kind)>>,
-    /// Encoded imgcat escape sequences, keyed by (file, cols, rows).
-    inline_cache: HashMap<(PathBuf, u16, u16), Vec<u8>>,
+    /// Encoded image escape sequences, keyed by (file, cols, rows, protocol).
+    inline_cache: HashMap<(PathBuf, u16, u16, Proto), Vec<u8>>,
     imgcat_bin: Option<PathBuf>,
 }
 
@@ -51,16 +67,26 @@ fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&paths).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-/// Heuristic for terminals that implement the iTerm2 inline image protocol.
-pub fn terminal_supports_inline_images() -> bool {
-    if std::env::var_os("TMUX").is_some() && which("imgcat").is_none() {
-        return false;
+/// The image protocol this terminal speaks, guessed from its environment.
+pub fn detect_protocol() -> Option<Proto> {
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let tmux = std::env::var_os("TMUX").is_some();
+    let (term, tp) = (var("TERM"), var("TERM_PROGRAM"));
+    // tmux doesn't pass kitty graphics through.
+    let kitty = matches!(term.as_str(), "xterm-kitty" | "xterm-ghostty")
+        || tp.eq_ignore_ascii_case("ghostty")
+        || std::env::var_os("KITTY_WINDOW_ID").is_some()
+        || std::env::var_os("GHOSTTY_RESOURCES_DIR").is_some();
+    if kitty && !tmux {
+        return Some(Proto::Kitty);
     }
-    let tp = std::env::var("TERM_PROGRAM").unwrap_or_default();
-    let lc = std::env::var("LC_TERMINAL").unwrap_or_default();
-    matches!(tp.as_str(), "iTerm.app" | "WezTerm" | "vscode" | "Tabby" | "mintty")
-        || lc == "iTerm2"
-        || std::env::var_os("KONSOLE_VERSION").is_some()
+    if tmux && which("imgcat").is_none() {
+        return None;
+    }
+    let iterm = matches!(tp.as_str(), "iTerm.app" | "WezTerm" | "vscode" | "Tabby" | "mintty")
+        || var("LC_TERMINAL") == "iTerm2"
+        || std::env::var_os("KONSOLE_VERSION").is_some();
+    iterm.then_some(Proto::Iterm)
 }
 
 impl Thumbs {
@@ -117,11 +143,15 @@ impl Thumbs {
         let _ = fs::remove_dir_all(cache_dir().join("thumbs"));
     }
 
-    /// Escape sequence that draws `t` in a `cols` x `rows` cell box. Uses the
-    /// `imgcat` program when installed, otherwise speaks the same iTerm2
-    /// protocol directly.
-    pub fn inline_bytes(&mut self, t: &Thumb, cols: u16, rows: u16) -> &[u8] {
-        let key = (t.image_file.clone(), cols, rows);
+    /// Escape sequence that draws `t` in a `cols` x `rows` cell box, starting
+    /// at the cursor. iTerm2: through the `imgcat` program when installed,
+    /// otherwise speaking the protocol directly. `cell` is a cell's size in
+    /// pixels, when the terminal reports it.
+    pub fn inline_bytes(&mut self, t: &Thumb, cols: u16, rows: u16, proto: Proto, cell: Option<(f64, f64)>) -> &[u8] {
+        let key = (t.image_file.clone(), cols, rows, proto);
+        if proto == Proto::Kitty {
+            return self.inline_cache.entry(key).or_insert_with(|| kitty_bytes(t, cols, rows, cell));
+        }
         if !self.inline_cache.contains_key(&key) {
             let mut bytes = None;
             if let Some(bin) = &self.imgcat_bin {
@@ -162,6 +192,45 @@ impl Thumbs {
     }
 }
 
+/// Kitty graphics: deletes every image this program placed.
+pub const KITTY_CLEAR: &[u8] = b"\x1b_Ga=d,d=A,q=2\x1b\\";
+
+/// Kitty graphics: transmit `t`'s PNG and show it, as large as fits in
+/// `cols` x `rows` cells with its shape kept, centred in that box.
+fn kitty_bytes(t: &Thumb, cols: u16, rows: u16, cell: Option<(f64, f64)>) -> Vec<u8> {
+    let Ok(png) = fs::read(&t.png_file) else { return Vec::new() };
+    // Cells are about twice as tall as wide when the terminal doesn't say.
+    let (cw, ch) = cell.filter(|(w, h)| *w > 0.0 && *h > 0.0).unwrap_or((1.0, 2.0));
+    let (iw, ih) = (t.src_w.max(1) as f64, t.src_h.max(1) as f64);
+    let zoom = (cols as f64 * cw / iw).min(rows as f64 * ch / ih);
+    let c = ((iw * zoom / cw).round() as u16).clamp(1, cols.max(1));
+    let r = ((ih * zoom / ch).round() as u16).clamp(1, rows.max(1));
+    let (dx, dy) = ((cols - c) / 2, (rows - r) / 2);
+    let mut out = Vec::new();
+    // Move inside the box (relative to the cursor, which the caller placed).
+    if dy > 0 {
+        let _ = write!(out, "\x1b[{dy}B");
+    }
+    if dx > 0 {
+        let _ = write!(out, "\x1b[{dx}C");
+    }
+    let data = base64(&png);
+    let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
+    for (i, part) in chunks.iter().enumerate() {
+        let more = u8::from(i + 1 < chunks.len());
+        if i == 0 {
+            // a=T transmit and show; f=100 PNG; c/r size in cells; C=1 keep the
+            // cursor where it is; q=2 no replies (they would arrive as input).
+            let _ = write!(out, "\x1b_Ga=T,f=100,t=d,c={c},r={r},C=1,q=2,m={more};");
+        } else {
+            let _ = write!(out, "\x1b_Gm={more};");
+        }
+        out.extend_from_slice(part);
+        out.extend_from_slice(b"\x1b\\");
+    }
+    out
+}
+
 fn cache_key(path: &Path) -> String {
     let mut h = DefaultHasher::new();
     path.hash(&mut h);
@@ -179,15 +248,17 @@ fn generate(vlc_bin: &Path, dir: &Path, path: &Path, kind: Kind) -> Option<Thumb
     let raw = dir.join(format!("{key}.rgb"));
     let png = dir.join(format!("{key}.png"));
     let image_file = if kind == Kind::Image { path.to_path_buf() } else { png.clone() };
+    let png_file = png.clone();
 
     if let Ok(data) = fs::read(&raw)
         && data.len() > 12
-        && &data[..4] == b"VKT3"
+        && &data[..4] == b"VKT4"
+        && png.exists()
     {
         let rd = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]) as usize;
         let (w, h, src_w, src_h) = (rd(4), rd(6), rd(8), rd(10));
-        if data.len() == 12 + w * h * 3 && (kind == Kind::Image || png.exists()) {
-            return Some(Thumb { w, h, rgb: data[12..].to_vec(), src_w, src_h, image_file });
+        if data.len() == 12 + w * h * 3 {
+            return Some(Thumb { w, h, rgb: data[12..].to_vec(), src_w, src_h, image_file, png_file });
         }
     }
 
@@ -210,16 +281,16 @@ fn generate(vlc_bin: &Path, dir: &Path, path: &Path, kind: Kind) -> Option<Thumb
     let w_disp = ((w as f64 * sar).round() as usize).max(1);
 
     let mut out = Vec::with_capacity(12 + small.len());
-    out.extend_from_slice(b"VKT3");
+    out.extend_from_slice(b"VKT4");
     for v in [tw, th, w_disp, h] {
         out.extend_from_slice(&(v.min(65535) as u16).to_le_bytes());
     }
     out.extend_from_slice(&small);
+    // The PNG (shown as a real image) keeps more detail than the ASCII copy.
+    let (pw, ph, big) = downscale(w, h, &rgb, PNG_MAX_W, PNG_MAX_H);
+    let _ = fs::write(&png, encode_png(pw, ph, &big));
     let _ = fs::write(&raw, out);
-    if kind == Kind::Video {
-        let _ = fs::write(&png, encode_png(tw, th, &small));
-    }
-    Some(Thumb { w: tw, h: th, rgb: small, src_w: w_disp, src_h: h, image_file })
+    Some(Thumb { w: tw, h: th, rgb: small, src_w: w_disp, src_h: h, image_file, png_file })
 }
 
 /// Frame size of a video, from the thumbnail cache or by grabbing a frame.
@@ -388,6 +459,32 @@ mod tests {
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
     }
+    #[test]
+    fn kitty_sequence() {
+        let dir = std::env::temp_dir().join(format!("vk-kitty-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let png_file = dir.join("t.png");
+        // Noise, so the PNG (stored, uncompressed) needs several 4096-byte chunks.
+        let rgb: Vec<u8> = (0..64 * 36 * 3).map(|i: u32| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        fs::write(&png_file, encode_png(64, 36, &rgb)).unwrap();
+        // A 16:9 picture in a 40x40 cell box, cells 10x20 px: 400 px wide, so
+        // 225 px tall = 11 rows, centred 14 rows down.
+        let t = Thumb { w: 64, h: 36, rgb, src_w: 1920, src_h: 1080, image_file: png_file.clone(), png_file };
+        let b = String::from_utf8(kitty_bytes(&t, 40, 40, Some((10.0, 20.0)))).unwrap();
+        assert!(b.starts_with("\x1b[14B\x1b_Ga=T,f=100,t=d,c=40,r=11,C=1,q=2,m=1;"), "{}", &b[..60]);
+        let parts: Vec<&str> = b.split("\x1b\\").filter(|p| !p.is_empty()).collect();
+        assert!(parts.len() > 2);
+        assert!(parts[1..parts.len() - 1].iter().all(|p| p.starts_with("\x1b_Gm=1;")));
+        assert!(parts.last().unwrap().starts_with("\x1b_Gm=0;"));
+        let data: String = parts.iter().map(|p| &p[p.find(';').unwrap() + 1..]).collect();
+        assert_eq!(data, base64(&fs::read(&t.png_file).unwrap()));
+        assert!(parts.iter().all(|p| p.len() - p.find(';').unwrap() - 1 <= 4096));
+        // Tall box, no pixel size: assume 1:2 cells; centred sideways.
+        let b = String::from_utf8(kitty_bytes(&t, 100, 10, None)).unwrap();
+        assert!(b.starts_with("\x1b[32C\x1b_Ga=T,f=100,t=d,c=36,r=10,"), "{}", &b[..50]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn crc() {
         assert_eq!(crc32(b"IEND"), 0xAE42_6082);

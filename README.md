@@ -195,10 +195,11 @@ Press `F1` (or `?`) on any screen for the full list.
   at the current playback position, with the EQ curve applied so the display matches
   what you hear. The next track of a playlist is decoded ahead of time.
 - **Thumbnails**: VLC grabs one frame through its `yuv` video output. The frame is
-  downscaled and cached in `~/.cache/video_killer/thumbs`. In terminals with inline
-  images (iTerm2, WezTerm and others), it is shown with `imgcat`, or the same protocol
-  is used directly if `imgcat` isn't installed. Otherwise it is drawn as coloured ASCII
-  art. You can force either mode in Options.
+  downscaled and cached in `~/.cache/video_killer/thumbs`. Kitty and Ghostty show it as
+  a real image through the kitty graphics protocol. Terminals with iTerm2 inline images
+  (iTerm2, WezTerm and others) show it with `imgcat`, or speak the same protocol
+  directly if `imgcat` isn't installed. Otherwise it is drawn as coloured ASCII art.
+  You can force any of these in Options (Thumbnails).
 
 ## Building
 
