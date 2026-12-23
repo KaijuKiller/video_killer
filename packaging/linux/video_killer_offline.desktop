@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=video_killer (offline)
+Comment=Terminal media browser and player, with networking off
+Exec=video_killer_offline %F
+Icon=video_killer_offline
+Terminal=true
+Categories=AudioVideo;Audio;Video;Player;
+Keywords=music;video;player;vlc;terminal;offline;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;audio/x-mpegurl;audio/x-scpls;

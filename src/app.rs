@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::widgets::ListState;
 
@@ -34,8 +34,6 @@ pub enum HomeItem {
     Files,
     Playlists,
     NowPlaying,
-    Options,
-    Exit,
 }
 
 impl HomeItem {
@@ -46,9 +44,17 @@ impl HomeItem {
             HomeItem::Pictures => "Pictures",
             HomeItem::Files => "Files",
             HomeItem::Playlists => "Playlists",
-            HomeItem::NowPlaying => "Now Playing",
-            HomeItem::Options => "Options",
-            HomeItem::Exit => "Exit",
+            HomeItem::NowPlaying => "Now playing",
+        }
+    }
+    /// The browser category this place opens, if any.
+    pub fn category(self) -> Option<Category> {
+        match self {
+            HomeItem::Videos => Some(Category::Videos),
+            HomeItem::Music => Some(Category::Music),
+            HomeItem::Pictures => Some(Category::Pictures),
+            HomeItem::Files => Some(Category::Files),
+            _ => None,
         }
     }
     pub fn icon(self) -> &'static str {
@@ -59,8 +65,6 @@ impl HomeItem {
             HomeItem::Files => "▤",
             HomeItem::Playlists => "≡",
             HomeItem::NowPlaying => "◉",
-            HomeItem::Options => "⚙",
-            HomeItem::Exit => "⏻",
         }
     }
 }
@@ -72,6 +76,11 @@ pub struct Browser {
     pub list: ListState,
     pub error: Option<String>,
     pub sel_changed: Instant,
+    /// Every entry of the folder; `entries` is this narrowed by `filter`.
+    pub all: Vec<Entry>,
+    /// Active filter (/), and the text being typed while the filter is open.
+    pub filter: Option<String>,
+    pub filter_typing: Option<String>,
 }
 
 impl Browser {
@@ -181,6 +190,10 @@ pub struct Video {
     pub fs_state_since: (bool, Instant),
     pub spawned_at: Instant,
     pub last_key: Instant,
+    /// Embedded controls: rows slid down out of view (0 = fully shown), and
+    /// when the last row step happened.
+    pub ctrl_off: u16,
+    pub ctrl_step: Instant,
 }
 
 pub const PRESETS: &[(&str, f32, [f32; 10])] = &[
@@ -224,17 +237,143 @@ pub enum InputAction {
 
 /// Modal popups (drawn over the current screen, they take all keys).
 pub enum Popup {
-    AddTo { music: Vec<PathBuf>, video: Vec<PathBuf>, choices: Vec<AddChoice>, sel: usize },
-    Input { title: String, text: String, action: InputAction },
-    Confirm { text: String, delete: Playlist },
+    AddTo {
+        music: Vec<PathBuf>,
+        video: Vec<PathBuf>,
+        choices: Vec<AddChoice>,
+        sel: usize,
+    },
+    Input {
+        title: String,
+        text: String,
+        action: InputAction,
+    },
+    /// "Delete playlist …?" with Delete / Cancel buttons (`yes`: Delete is chosen).
+    Confirm {
+        text: String,
+        delete: Playlist,
+        yes: bool,
+    },
+    /// F2 / Ctrl+P: every place and command.
+    Menu {
+        sel: usize,
+    },
 }
 
+/// An entry of the F2 menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuItem {
+    Place(HomeItem),
+    Options,
+    Help,
+    Quit,
+}
+
+impl MenuItem {
+    pub fn label(self) -> &'static str {
+        match self {
+            MenuItem::Place(h) => h.label(),
+            MenuItem::Options => "Options",
+            MenuItem::Help => "Help",
+            MenuItem::Quit => "Quit",
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            MenuItem::Place(_) => "",
+            MenuItem::Options => "o",
+            MenuItem::Help => "F1",
+            MenuItem::Quit => "Ctrl+Q",
+        }
+    }
+}
+
+/// Something on screen the mouse can click (recorded while drawing).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hit {
+    /// The Options button beside the top box.
+    Options,
+    /// ◂ in the top box: back (as Esc).
+    Back,
+    /// ▴ in the top box: parent folder.
+    Up,
+    /// A numbered place in the PLACES pane.
+    Place(usize),
+    /// A row of the file list.
+    FileRow(usize),
+    /// A playlist (left) or one of its items (right) on the Playlists screen.
+    PlaylistRow(usize),
+    PlaylistItem(usize),
+    /// A tab on the Playlists screen (0 music, 1 video).
+    Tab(usize),
+    /// A row of the player's playlist pane.
+    TrackRow(usize),
+    /// A row of the open popup.
+    PopupRow(usize),
+    /// A category or setting row in Options.
+    OptionCat(usize),
+    OptionRow(usize),
+    /// A transport button in the player (z x c v b).
+    Transport(char),
+    /// The seek bar: (x of its first cell, width).
+    Seek(u16, u16),
+}
+
+/// Options categories (left pane of the Options screen).
+pub const OPTION_CATS: [&str; 5] = ["Appearance", "Playback", "Video", "Folders", "Advanced"];
+
 pub struct OptionsState {
+    /// Selected category, and whether the settings pane (right) has focus.
+    pub cat: usize,
+    pub page_focus: bool,
     pub sel: usize,
     pub editing: Option<String>,
 }
 
-pub const OPTION_COUNT: usize = 16;
+/// One setting of the Options screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opt {
+    Theme,
+    Bright,
+    Logo,
+    Motion,
+    Thumbs,
+    Hidden,
+    SeekStep,
+    Volume,
+    VizStyle,
+    Fullscreen,
+    Embed,
+    Output,
+    BarBelow,
+    HideAfter,
+    MusicDir,
+    VideoDir,
+    PicturesDir,
+    VlcPath,
+    Network,
+    ClearCache,
+}
+
+impl Opt {
+    /// Index into OPTION_CATS.
+    pub fn category(self) -> usize {
+        match self {
+            Opt::Theme | Opt::Bright | Opt::Logo | Opt::Motion | Opt::Thumbs | Opt::Hidden => 0,
+            Opt::SeekStep | Opt::Volume | Opt::VizStyle => 1,
+            Opt::Fullscreen | Opt::Embed | Opt::Output | Opt::BarBelow | Opt::HideAfter => 2,
+            Opt::MusicDir | Opt::VideoDir | Opt::PicturesDir => 3,
+            Opt::VlcPath | Opt::Network | Opt::ClearCache => 4,
+        }
+    }
+    /// Settings changed with ◂ ▸ (the rest are text or actions).
+    pub fn cycles(self) -> bool {
+        !matches!(
+            self,
+            Opt::MusicDir | Opt::VideoDir | Opt::PicturesDir | Opt::VlcPath | Opt::Network | Opt::ClearCache
+        )
+    }
+}
 
 pub struct App {
     pub cfg: Config,
@@ -249,6 +388,8 @@ pub struct App {
     pub thumbs: Thumbs,
     pub inline_images: bool,
     pub message: Option<(String, Instant)>,
+    /// The message is an error (shown in the error colour).
+    pub message_is_error: bool,
     pub quit: bool,
     pub image_req: Option<(Arc<Thumb>, Rect)>,
     pub show_help: bool,
@@ -257,6 +398,11 @@ pub struct App {
     pub viz: Viz,
     pub playlists: PlaylistsState,
     pub popup: Option<Popup>,
+    /// Clickable regions of the last frame (later entries are on top).
+    pub hits: Vec<(Rect, Hit)>,
+    /// Last mouse position (for hover), and the last click (double-click detection).
+    pub mouse: Option<(u16, u16)>,
+    last_click: Option<(Hit, Instant)>,
     clock: (String, Instant),
     rng: Rng,
 }
@@ -348,6 +494,8 @@ fn local_clock() -> String {
 impl App {
     pub fn new() -> App {
         let cfg = Config::load();
+        crate::theme::apply(cfg.theme, cfg.bright);
+        crate::theme::install_reload_signal();
         let vlc_bin = vlc::find_vlc(&cfg);
         let thumbs = Thumbs::new(vlc_bin.clone());
         let mut app = App {
@@ -358,6 +506,9 @@ impl App {
                 list: ListState::default(),
                 error: None,
                 sel_changed: Instant::now(),
+                all: vec![],
+                filter: None,
+                filter_typing: None,
             },
             cfg,
             vlc_bin,
@@ -365,11 +516,12 @@ impl App {
             home_sel: 0,
             audio: None,
             video: None,
-            options: OptionsState { sel: 0, editing: None },
+            options: OptionsState { cat: 0, page_focus: false, sel: 0, editing: None },
             options_return: Screen::Home,
             thumbs,
             inline_images: false,
             message: None,
+            message_is_error: false,
             quit: false,
             image_req: None,
             show_help: false,
@@ -384,6 +536,9 @@ impl App {
                 items: vec![],
             },
             popup: None,
+            hits: vec![],
+            mouse: None,
+            last_click: None,
             clock: (local_clock(), Instant::now()),
             rng: Rng::new(),
         };
@@ -391,11 +546,11 @@ impl App {
         app.viz = Viz::new(app.cfg.viz_style);
         vlc::cleanup_stale_commands();
         if app.vlc_bin.is_none() {
-            app.toast("VLC was not found — use the release folder with the bundled vlc/ directory, install VLC, or set its path in Options");
+            app.toast_err("VLC was not found — use the release folder with the bundled vlc/ directory, install VLC, or set its path in Options");
         } else if let Err(e) = vlc::install_lua() {
-            app.toast(&format!("Could not install the VLC control script: {e}"));
+            app.toast_err(&format!("Could not install the VLC control script: {e}"));
         } else if crate::offline::OFFLINE && !crate::offline::sandbox().enforced() {
-            app.toast(&format!("Offline mode without OS sandbox: {}", crate::offline::sandbox().describe()));
+            app.toast_err(&format!("Offline mode without OS sandbox: {}", crate::offline::sandbox().describe()));
         }
         app
     }
@@ -411,6 +566,13 @@ impl App {
 
     pub fn toast(&mut self, s: &str) {
         self.message = Some((s.to_string(), Instant::now()));
+        self.message_is_error = false;
+    }
+
+    /// A message about something that went wrong (error colour, F1).
+    pub fn toast_err(&mut self, s: &str) {
+        self.message = Some((s.to_string(), Instant::now()));
+        self.message_is_error = true;
     }
 
     pub fn clock(&mut self) -> &str {
@@ -425,8 +587,6 @@ impl App {
         if self.audio.is_some() {
             v.push(HomeItem::NowPlaying);
         }
-        v.push(HomeItem::Options);
-        v.push(HomeItem::Exit);
         v
     }
 
@@ -456,7 +616,12 @@ impl App {
                 let idx = select
                     .and_then(|s| entries.iter().position(|e| e.path == s))
                     .unwrap_or(if entries.len() > 1 { 1 } else { 0 });
-                self.browser.entries = entries;
+                if self.browser.cwd != dir {
+                    self.browser.filter = None;
+                    self.browser.filter_typing = None;
+                }
+                self.browser.all = entries;
+                self.browser.entries = self.filtered_entries();
                 self.browser.cwd = dir;
                 self.browser.error = None;
                 self.browser.list = ListState::default();
@@ -465,8 +630,37 @@ impl App {
                 }
             }
             Err(e) => {
-                self.toast(&format!("Cannot open {}: {e}", dir.display()));
+                self.toast_err(&format!("Cannot open {}: {e}", dir.display()));
             }
+        }
+        self.browser.sel_changed = Instant::now();
+    }
+
+    /// The folder's entries narrowed by the filter (case-insensitive; ".." stays).
+    fn filtered_entries(&self) -> Vec<Entry> {
+        let q = self.browser.filter_typing.as_ref().or(self.browser.filter.as_ref()).map(|q| q.to_lowercase());
+        match q.filter(|q| !q.is_empty()) {
+            None => self.browser.all.clone(),
+            Some(q) => self
+                .browser
+                .all
+                .iter()
+                .filter(|e| e.kind == Kind::Parent || e.name.to_lowercase().contains(&q))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// Re-apply the filter, keeping the selection when it is still listed.
+    fn refilter(&mut self) {
+        let keep = self.browser.selected().map(|e| e.path.clone());
+        self.browser.entries = self.filtered_entries();
+        let idx = keep
+            .and_then(|k| self.browser.entries.iter().position(|e| e.path == k))
+            .unwrap_or(if self.browser.entries.len() > 1 { 1 } else { 0 });
+        self.browser.list = ListState::default();
+        if !self.browser.entries.is_empty() {
+            self.browser.list.select(Some(idx));
         }
         self.browser.sel_changed = Instant::now();
     }
@@ -497,7 +691,7 @@ impl App {
             Kind::Audio => self.play_audio(e.path),
             Kind::Video | Kind::Image => self.play_video(e.path, e.kind),
             Kind::Playlist => self.open_playlist_file(&e.path),
-            Kind::Other => self.toast("Not a media format VLC can play"),
+            Kind::Other => self.toast_err("Not a media format VLC can play"),
         }
     }
 
@@ -508,7 +702,7 @@ impl App {
             self.vlc_bin = vlc::find_vlc(&self.cfg);
         }
         if self.vlc_bin.is_none() {
-            self.toast("VLC was not found — use the release folder with the bundled vlc/ directory, install VLC, or set its path in Options");
+            self.toast_err("VLC was not found — use the release folder with the bundled vlc/ directory, install VLC, or set its path in Options");
         }
         self.vlc_bin.clone()
     }
@@ -538,7 +732,7 @@ impl App {
         match Player::spawn(&vlc, &[path.to_path_buf()], &opts) {
             Ok(p) => Some(p),
             Err(e) => {
-                self.toast(&e);
+                self.toast_err(&e);
                 None
             }
         }
@@ -555,7 +749,7 @@ impl App {
     pub fn play_audio_list(&mut self, list: Vec<PathBuf>, index: usize, name: Option<String>) {
         let list: Vec<PathBuf> = list.into_iter().filter(|p| p.is_file()).collect();
         if list.is_empty() {
-            self.toast("Nothing to play: the files are missing");
+            self.toast_err("Nothing to play: the files are missing");
             return;
         }
         let index = index.min(list.len() - 1);
@@ -837,7 +1031,7 @@ impl App {
     pub fn play_video_list(&mut self, list: Vec<PathBuf>, index: usize, name: Option<String>, kind: Kind) {
         let list: Vec<PathBuf> = list.into_iter().filter(|p| p.is_file()).collect();
         if list.is_empty() {
-            self.toast("Nothing to play: the files are missing");
+            self.toast_err("Nothing to play: the files are missing");
             return;
         }
         let index = index.min(list.len() - 1);
@@ -949,9 +1143,11 @@ impl App {
                 fs_state_since: (false, Instant::now()),
                 spawned_at: Instant::now(),
                 last_key: Instant::now(),
+                ctrl_off: 0,
+                ctrl_step: Instant::now(),
             }),
             Err(e) => {
-                self.toast(&e);
+                self.toast_err(&e);
                 None
             }
         }
@@ -990,7 +1186,60 @@ impl App {
 
     // ------------------------------------------------------------------ tick
 
+    /// Milliseconds to wait for input before the next frame.
+    pub fn frame_ms(&self) -> u64 {
+        match (&self.video, self.screen) {
+            (Some(v), Screen::Video) if v.mode == VideoMode::Embedded => {
+                if v.ctrl_off != self.controls_target() {
+                    20
+                } else {
+                    100
+                }
+            }
+            (_, Screen::Player) => 33,
+            _ => 100,
+        }
+    }
+
+    /// Where the in-terminal video controls should be: 0 shown, VIDEO_CONTROL_ROWS hidden.
+    /// They stay up while paused, while the pointer is over them, and when
+    /// "Hide controls after" is Off.
+    fn controls_target(&self) -> u16 {
+        let Some(v) = &self.video else { return 0 };
+        let Some(secs) = self.cfg.hide_after() else { return 0 };
+        if v.player.status().state != PlayState::Playing || self.popup.is_some() || self.message.is_some() {
+            return 0;
+        }
+        if let Some((_, y)) = self.mouse
+            && y >= v.pic_rows
+        {
+            return 0;
+        }
+        if v.last_key.elapsed() < Duration::from_secs(secs as u64) { 0 } else { VIDEO_CONTROL_ROWS }
+    }
+
+    /// Slide the embedded controls one row at a time (~80 ms a row, style
+    /// guide F7); with Motion off they jump.
+    fn step_controls(&mut self) {
+        let target = self.controls_target();
+        let motion = self.cfg.motion;
+        let Some(v) = &mut self.video else { return };
+        if v.ctrl_off == target {
+            v.ctrl_step = Instant::now();
+            return;
+        }
+        if !motion {
+            v.ctrl_off = target;
+        } else if v.ctrl_step.elapsed() >= Duration::from_millis(80) {
+            v.ctrl_off = if v.ctrl_off < target { v.ctrl_off + 1 } else { v.ctrl_off - 1 };
+            v.ctrl_step = Instant::now();
+        }
+    }
+
     pub fn tick(&mut self) {
+        self.step_controls();
+        // Desktop palette changed (SIGUSR1 from Settings): recolour.
+        crate::theme::poll_reload();
         // Messages from the VLC launcher (repairs, fallbacks).
         let notices = vlc::take_notices();
         if let Some(last) = notices.last() {
@@ -1039,7 +1288,7 @@ impl App {
                 self.screen = Screen::Browser;
             }
             if quick || failed {
-                self.toast(&format!("VLC exited: {}", err.unwrap_or_else(|| "unknown error".into())));
+                self.toast_err(&format!("VLC exited: {}", err.unwrap_or_else(|| "unknown error".into())));
             }
         }
 
@@ -1088,6 +1337,7 @@ impl App {
                 a.player = None;
                 a.stopped = true;
                 self.message = Some((format!("VLC exited: {err}"), Instant::now()));
+                self.message_is_error = true;
             } else {
                 advance = true;
             }
@@ -1140,6 +1390,29 @@ impl App {
         }
     }
 
+    /// Test-only: play `list[index]` in the music player at `pos` of `len`
+    /// seconds, with `pcm` as its decoded audio, without VLC (screenshots).
+    #[cfg(test)]
+    pub fn demo_audio(&mut self, list: Vec<PathBuf>, index: usize, pos: f64, len: f64, pcm: PcmStream) {
+        self.play_audio_list(list.clone(), index, None);
+        let a = self.audio.as_mut().expect("audio");
+        a.player = Some(vlc::Player::fake(&list[index], pos, len));
+        a.pcm = pcm;
+        a.stopped = false;
+        a.length_hint = len;
+        a.file_size = (len * 320_000.0 / 8.0) as u64;
+        self.message = None; // "VLC not found" from the real start attempt
+        self.screen = Screen::Player;
+    }
+
+    /// Test-only: run the visualizer analysis `n` times (screenshots).
+    #[cfg(test)]
+    pub fn demo_viz_frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.update_viz();
+        }
+    }
+
     /// The UI tells us how many spectrum bars fit; resize the analyzer output.
     pub fn set_bar_count(&mut self, n: usize) {
         if let Some(a) = &mut self.audio
@@ -1152,8 +1425,20 @@ impl App {
 
     // ------------------------------------------------------------------ keys
 
+    /// Typing into a text field (filter, option value, name): letters are text.
+    fn typing(&self) -> bool {
+        self.options.editing.is_some()
+            || (self.screen == Screen::Browser && self.browser.filter_typing.is_some())
+            || matches!(self.popup, Some(Popup::Input { .. }))
+    }
+
     pub fn on_key(&mut self, k: KeyEvent) {
-        if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        if let Some(v) = &mut self.video {
+            v.last_key = Instant::now();
+        }
+        // Ctrl+Q (and Ctrl+C) quit from anywhere (A5).
+        if ctrl && matches!(k.code, KeyCode::Char('q') | KeyCode::Char('c')) {
             self.quit = true;
             return;
         }
@@ -1161,12 +1446,21 @@ impl App {
             self.show_help = false;
             return;
         }
+        // F2 / Ctrl+P: the menu, from anywhere but a text field.
+        let menu_key = k.code == KeyCode::F(2) || (ctrl && k.code == KeyCode::Char('p'));
+        if menu_key && !self.typing() && !matches!(self.popup, Some(Popup::Menu { .. })) {
+            self.popup = Some(Popup::Menu { sel: 0 });
+            return;
+        }
         if self.popup.is_some() {
             return self.key_popup(k);
         }
-        if k.code == KeyCode::F(1) || (k.code == KeyCode::Char('?') && self.options.editing.is_none()) {
+        if k.code == KeyCode::F(1) || (k.code == KeyCode::Char('?') && !self.typing()) {
             self.show_help = true;
             return;
+        }
+        if self.screen == Screen::Browser && self.browser.filter_typing.is_some() {
+            return self.key_filter(k);
         }
         match self.screen {
             Screen::Playlists => self.key_playlists(k),
@@ -1179,7 +1473,10 @@ impl App {
     }
 
     fn open_options(&mut self) {
-        self.options_return = self.screen;
+        if self.screen != Screen::Options {
+            self.options_return = self.screen;
+        }
+        self.options.page_focus = false;
         self.options.sel = 0;
         self.options.editing = None;
         self.screen = Screen::Options;
@@ -1191,6 +1488,15 @@ impl App {
         match k.code {
             KeyCode::Up | KeyCode::Char('k') => self.home_sel = (self.home_sel + items.len() - 1) % items.len(),
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => self.home_sel = (self.home_sel + 1) % items.len(),
+            KeyCode::Home | KeyCode::Char('g') => self.home_sel = 0,
+            KeyCode::End | KeyCode::Char('G') => self.home_sel = items.len() - 1,
+            // 1…9 open the numbered place.
+            KeyCode::Char(c @ '1'..='9') => {
+                if let Some(h) = items.get(c as usize - '1' as usize).copied() {
+                    self.open_place(h);
+                }
+            }
+            // Esc never quits from the main screen (A5); q does.
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('o') => self.open_options(),
             KeyCode::Char('n') if self.audio.is_some() => self.screen = Screen::Player,
@@ -1201,8 +1507,6 @@ impl App {
                 HomeItem::Files => self.open_category(Category::Files),
                 HomeItem::Playlists => self.open_playlists(None),
                 HomeItem::NowPlaying => self.screen = Screen::Player,
-                HomeItem::Options => self.open_options(),
-                HomeItem::Exit => self.quit = true,
             },
             _ => {}
         }
@@ -1218,7 +1522,21 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => self.browser_move(1_000_000),
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => self.browser_activate(),
             KeyCode::Backspace | KeyCode::Left | KeyCode::Char('h') => self.browser_up(),
-            KeyCode::Esc | KeyCode::Char('q') => self.screen = Screen::Home,
+            KeyCode::Char('/') => {
+                self.browser.filter_typing = Some(self.browser.filter.clone().unwrap_or_default());
+            }
+            // Esc clears a filter first, then goes home.
+            KeyCode::Esc if self.browser.filter.is_some() => {
+                self.browser.filter = None;
+                self.refilter();
+            }
+            KeyCode::Esc => self.screen = Screen::Home,
+            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char(c @ '1'..='9') => {
+                if let Some(h) = self.home_items().get(c as usize - '1' as usize).copied() {
+                    self.open_place(h);
+                }
+            }
             KeyCode::Char('o') => self.open_options(),
             KeyCode::Char('.') => {
                 self.cfg.show_hidden = !self.cfg.show_hidden;
@@ -1247,6 +1565,154 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    // ------------------------------------------------------------------ mouse
+
+    /// Mouse (A5): click selects, double-click opens, the wheel scrolls.
+    pub fn on_mouse(&mut self, m: MouseEvent) {
+        self.mouse = Some((m.column, m.row));
+        if let Some(v) = &mut self.video {
+            // Any movement brings the video controls back.
+            v.last_key = Instant::now();
+        }
+        match m.kind {
+            MouseEventKind::ScrollUp => self.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+            MouseEventKind::ScrollDown => self.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+            MouseEventKind::Down(MouseButton::Left) => {
+                if self.show_help {
+                    self.show_help = false;
+                    return;
+                }
+                let found = self
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|(r, _)| r.contains(ratatui::layout::Position { x: m.column, y: m.row }))
+                    .map(|(_, h)| *h);
+                let Some(h) = found else { return };
+                let double =
+                    matches!(self.last_click, Some((prev, t)) if prev == h && t.elapsed() < Duration::from_millis(400));
+                self.last_click = if double { None } else { Some((h, Instant::now())) };
+                self.click(h, double, m.column);
+            }
+            _ => {}
+        }
+    }
+
+    fn press(&mut self, code: KeyCode) {
+        self.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    fn click(&mut self, h: Hit, double: bool, x: u16) {
+        match h {
+            Hit::Options => self.open_options(),
+            Hit::Back => {
+                if self.screen != Screen::Home {
+                    self.press(KeyCode::Esc);
+                }
+            }
+            Hit::Up => self.browser_up(),
+            Hit::Place(i) => {
+                if self.screen == Screen::Home && !double {
+                    self.home_sel = i;
+                } else if let Some(p) = self.home_items().get(i).copied() {
+                    self.open_place(p);
+                }
+            }
+            Hit::FileRow(i) => {
+                self.browser.list.select(Some(i));
+                self.browser.sel_changed = Instant::now();
+                if double {
+                    self.browser_activate();
+                }
+            }
+            Hit::Tab(i) => self.press(KeyCode::Char(if i == 0 { '1' } else { '2' })),
+            Hit::PlaylistRow(i) => {
+                let st = &mut self.playlists;
+                st.items_focus = false;
+                if st.sel != i {
+                    st.sel = i;
+                    st.item_sel = 0;
+                    self.refresh_playlists();
+                }
+                if double {
+                    self.press(KeyCode::Enter);
+                }
+            }
+            Hit::PlaylistItem(i) => {
+                self.playlists.items_focus = true;
+                self.playlists.item_sel = i;
+                if double {
+                    self.press(KeyCode::Enter);
+                }
+            }
+            Hit::TrackRow(i) => {
+                if let Some(a) = &mut self.audio {
+                    a.focus = Focus::Playlist;
+                    a.pl_sel = i;
+                }
+                if double {
+                    self.play_index(i);
+                }
+            }
+            Hit::PopupRow(i) => match &mut self.popup {
+                Some(Popup::AddTo { sel, .. }) | Some(Popup::Menu { sel }) => {
+                    *sel = i;
+                    if double {
+                        self.press(KeyCode::Enter);
+                    }
+                }
+                _ => {}
+            },
+            Hit::OptionCat(i) => {
+                self.options.cat = i;
+                self.options.page_focus = false;
+                self.options.sel = 0;
+            }
+            Hit::OptionRow(i) => {
+                self.options.page_focus = true;
+                self.options.sel = i;
+                if double {
+                    self.press(KeyCode::Enter);
+                }
+            }
+            Hit::Transport(c) => self.press(KeyCode::Char(c)),
+            Hit::Seek(x0, w) => {
+                let frac = (x.saturating_sub(x0) as f64 / w.max(1) as f64).clamp(0.0, 1.0);
+                let len = self.audio.as_ref().map(|a| a.length()).unwrap_or(0.0);
+                if len > 0.0 {
+                    self.seek_abs(frac * len);
+                }
+            }
+        }
+    }
+
+    /// Keys while typing a filter (/): letters narrow the list live.
+    fn key_filter(&mut self, k: KeyEvent) {
+        let Some(q) = &mut self.browser.filter_typing else { return };
+        match k.code {
+            KeyCode::Enter => {
+                let q = q.trim().to_string();
+                self.browser.filter = (!q.is_empty()).then_some(q);
+                self.browser.filter_typing = None;
+            }
+            KeyCode::Esc => {
+                self.browser.filter = None;
+                self.browser.filter_typing = None;
+            }
+            KeyCode::Backspace => {
+                if q.pop().is_none() {
+                    self.browser.filter_typing = None;
+                    self.browser.filter = None;
+                }
+            }
+            KeyCode::Up => return self.browser_move(-1),
+            KeyCode::Down => return self.browser_move(1),
+            KeyCode::Char(c) => q.push(c),
+            _ => return,
+        }
+        self.refilter();
     }
 
     fn key_player(&mut self, k: KeyEvent) {
@@ -1491,7 +1957,8 @@ impl App {
 
     // ------------------------------------------------------------------ options
 
-    pub fn option_rows(&self) -> Vec<(&'static str, String)> {
+    pub fn option_rows(&self, cat: usize) -> Vec<(Opt, &'static str, String)> {
+        use crate::theme::Theme;
         let c = &self.cfg;
         let onoff = |b: bool| if b { "On".to_string() } else { "Off".to_string() };
         let vlc = if c.vlc_path.is_empty() {
@@ -1526,21 +1993,37 @@ impl App {
                 "On · not available here (needs an X11 session and a terminal that sets WINDOWID)".to_string()
             }
         };
-        vec![
-            ("Start videos in fullscreen", onoff(c.start_fullscreen)),
-            ("Video inside terminal (beta)", embed),
-            ("Video output", if c.x11_output { "X11 (compatible)".into() } else { "Auto".into() }),
-            ("Fullscreen bar below picture", onoff(c.bar_below)),
-            ("Hide progress bar after", format!("{} s", c.osd_timeout)),
-            ("Thumbnails", thumbs),
-            ("Show hidden files", onoff(c.show_hidden)),
-            ("Seek step", format!("{} s", c.seek_step)),
-            ("Volume", format!("{}%", c.volume)),
-            ("Music folder", c.music_dir.clone()),
-            ("Videos folder", c.video_dir.clone()),
-            ("Pictures folder", c.pictures_dir.clone()),
-            ("VLC executable", vlc),
+        let theme = format!("{}: {}", c.theme.name(), c.theme.blurb());
+        let bright = if c.theme == Theme::System {
+            format!("{} (from the desktop)", onoff(crate::theme::pal().bright_mode))
+        } else {
+            onoff(c.bright)
+        };
+        let hide = match c.hide_after() {
+            None => "Off (always shown)".to_string(),
+            Some(s) => format!("{s} s"),
+        };
+        let all = [
+            (Opt::Theme, "Theme", theme),
+            (Opt::Bright, "Bright", bright),
+            (Opt::Logo, "Logo style", crate::ui::LOGO_STYLES[c.logo_style.min(5)].to_string()),
+            (Opt::Motion, "Motion", onoff(c.motion)),
+            (Opt::Thumbs, "Thumbnails", thumbs),
+            (Opt::Hidden, "Show hidden files", onoff(c.show_hidden)),
+            (Opt::SeekStep, "Seek step", format!("{} s", c.seek_step)),
+            (Opt::Volume, "Volume", format!("{}%", c.volume)),
+            (Opt::VizStyle, "Visualizer", crate::viz::STYLES[c.viz_style % crate::viz::STYLES.len()].to_string()),
+            (Opt::Fullscreen, "Start videos in fullscreen", onoff(c.start_fullscreen)),
+            (Opt::Embed, "Video inside terminal (beta)", embed),
+            (Opt::Output, "Video output", if c.x11_output { "X11 (compatible)".into() } else { "Auto".into() }),
+            (Opt::BarBelow, "Fullscreen bar below picture", onoff(c.bar_below)),
+            (Opt::HideAfter, "Hide controls after", hide),
+            (Opt::MusicDir, "Music folder", c.music_dir.clone()),
+            (Opt::VideoDir, "Videos folder", c.video_dir.clone()),
+            (Opt::PicturesDir, "Pictures folder", c.pictures_dir.clone()),
+            (Opt::VlcPath, "VLC executable", vlc),
             (
+                Opt::Network,
                 "Network",
                 if crate::offline::OFFLINE {
                     format!("OFFLINE · {}", crate::offline::sandbox().describe())
@@ -1548,68 +2031,97 @@ impl App {
                     "standard build (VLC networking available)".into()
                 },
             ),
-            ("Clear thumbnail cache", String::new()),
-            ("Back", String::new()),
-        ]
+            (Opt::ClearCache, "Clear thumbnail cache", String::new()),
+        ];
+        all.into_iter().filter(|(o, _, _)| o.category() == cat).collect()
     }
 
-    fn option_text(&mut self, i: usize) -> Option<&mut String> {
-        match i {
-            9 => Some(&mut self.cfg.music_dir),
-            10 => Some(&mut self.cfg.video_dir),
-            11 => Some(&mut self.cfg.pictures_dir),
-            12 => Some(&mut self.cfg.vlc_path),
+    fn option_text(&mut self, o: Opt) -> Option<&mut String> {
+        match o {
+            Opt::MusicDir => Some(&mut self.cfg.music_dir),
+            Opt::VideoDir => Some(&mut self.cfg.video_dir),
+            Opt::PicturesDir => Some(&mut self.cfg.pictures_dir),
+            Opt::VlcPath => Some(&mut self.cfg.vlc_path),
             _ => None,
         }
     }
 
-    fn option_change(&mut self, i: usize, dir: i32) {
+    fn option_change(&mut self, o: Opt, dir: i32) {
         let c = &mut self.cfg;
-        match i {
-            0 => c.start_fullscreen = !c.start_fullscreen,
-            1 => c.embed_video = !c.embed_video,
-            2 => c.x11_output = !c.x11_output,
-            3 => c.bar_below = !c.bar_below,
-            4 => c.osd_timeout = (c.osd_timeout as i32 + dir).clamp(1, 30) as u32,
-            5 => {
+        match o {
+            Opt::Theme => {
+                c.theme = c.theme.cycle(dir);
+                crate::theme::apply(c.theme, c.bright);
+            }
+            Opt::Bright => {
+                if c.theme == crate::theme::Theme::System {
+                    self.toast("System follows the desktop's Bright setting");
+                    return;
+                }
+                c.bright = !c.bright;
+                crate::theme::apply(c.theme, c.bright);
+            }
+            Opt::Logo => {
+                c.logo_style = (c.logo_style as i32 + dir).rem_euclid(crate::ui::LOGO_STYLES.len() as i32) as usize
+            }
+            Opt::Motion => c.motion = !c.motion,
+            Opt::Fullscreen => c.start_fullscreen = !c.start_fullscreen,
+            Opt::Embed => c.embed_video = !c.embed_video,
+            Opt::Output => c.x11_output = !c.x11_output,
+            Opt::BarBelow => c.bar_below = !c.bar_below,
+            Opt::HideAfter => {
+                // Off, 2, 3, 5, 10 s.
+                const STEPS: [u32; 5] = [0, 2, 3, 5, 10];
+                let cur = STEPS.iter().position(|&s| s >= c.osd_timeout).unwrap_or(2) as i32;
+                c.osd_timeout = STEPS[(cur + dir).clamp(0, STEPS.len() as i32 - 1) as usize];
+            }
+            Opt::Thumbs => {
                 c.thumb_mode = if dir < 0 { c.thumb_mode.prev() } else { c.thumb_mode.next() };
                 self.update_inline_mode();
             }
-            6 => c.show_hidden = !c.show_hidden,
-            7 => {
+            Opt::Hidden => c.show_hidden = !c.show_hidden,
+            Opt::SeekStep => {
                 const STEPS: [u32; 6] = [5, 10, 15, 30, 60, 120];
                 let cur = STEPS.iter().position(|&s| s >= c.seek_step).unwrap_or(1) as i32;
                 c.seek_step = STEPS[(cur + dir).clamp(0, STEPS.len() as i32 - 1) as usize];
             }
-            8 => {
+            Opt::Volume => {
                 c.volume = (c.volume as i32 + dir * 5).clamp(0, 200) as u32;
                 if let Some(Audio { player: Some(p), .. }) = &self.audio {
                     p.set_volume(self.cfg.volume);
                 }
             }
-            14 => {
+            Opt::VizStyle => {
+                self.viz.cycle(dir > 0);
+                self.cfg.viz_style = self.viz.style;
+            }
+            Opt::ClearCache => {
                 self.thumbs.clear_cache();
                 self.toast("Thumbnail cache cleared");
             }
-            15 => self.screen = self.options_return,
-            _ => {}
+            Opt::MusicDir | Opt::VideoDir | Opt::PicturesDir | Opt::VlcPath | Opt::Network => {}
         }
         self.cfg.save();
     }
 
     fn key_options(&mut self, k: KeyEvent) {
-        let sel = self.options.sel;
+        let rows = self.option_rows(self.options.cat);
+        let n = rows.len().max(1);
+        let sel = self.options.sel.min(n - 1);
+        let opt = rows.get(sel).map(|r| r.0);
         if let Some(buf) = &mut self.options.editing {
             match k.code {
                 KeyCode::Enter => {
                     let v = buf.trim().to_string();
-                    if let Some(t) = self.option_text(sel) {
-                        *t = v;
-                    }
                     self.options.editing = None;
-                    if sel == 12 {
-                        self.vlc_bin = vlc::find_vlc(&self.cfg);
-                        self.thumbs = Thumbs::new(self.vlc_bin.clone());
+                    if let Some(o) = opt {
+                        if let Some(t) = self.option_text(o) {
+                            *t = v;
+                        }
+                        if o == Opt::VlcPath {
+                            self.vlc_bin = vlc::find_vlc(&self.cfg);
+                            self.thumbs = Thumbs::new(self.vlc_bin.clone());
+                        }
                     }
                     self.cfg.save();
                 }
@@ -1622,20 +2134,57 @@ impl App {
             }
             return;
         }
+        let ncat = OPTION_CATS.len();
+        if !self.options.page_focus {
+            match k.code {
+                KeyCode::Up | KeyCode::Char('k') => self.options.cat = (self.options.cat + ncat - 1) % ncat,
+                KeyCode::Down | KeyCode::Char('j') => self.options.cat = (self.options.cat + 1) % ncat,
+                KeyCode::Char(c @ '1'..='5') => self.options.cat = c as usize - '1' as usize,
+                KeyCode::Right | KeyCode::Char('l') | KeyCode::Enter | KeyCode::Tab => {
+                    self.options.page_focus = true;
+                    self.options.sel = 0;
+                }
+                KeyCode::Esc | KeyCode::Backspace | KeyCode::Left | KeyCode::Char('h') => {
+                    self.screen = self.options_return
+                }
+                KeyCode::Char('q') => self.quit = true,
+                _ => {}
+            }
+            return;
+        }
         match k.code {
-            KeyCode::Up | KeyCode::Char('k') => self.options.sel = (sel + OPTION_COUNT - 1) % OPTION_COUNT,
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => self.options.sel = (sel + 1) % OPTION_COUNT,
-            KeyCode::Left | KeyCode::Char('h') => self.option_change(sel, -1),
-            KeyCode::Right | KeyCode::Char('l') => self.option_change(sel, 1),
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                if let Some(t) = self.option_text(sel) {
-                    let cur = t.clone();
-                    self.options.editing = Some(cur);
-                } else {
-                    self.option_change(sel, 1);
+            KeyCode::Up | KeyCode::Char('k') => self.options.sel = (sel + n - 1) % n,
+            KeyCode::Down | KeyCode::Char('j') => self.options.sel = (sel + 1) % n,
+            KeyCode::Char(c @ '1'..='5') => {
+                self.options.cat = c as usize - '1' as usize;
+                self.options.sel = 0;
+            }
+            KeyCode::Left | KeyCode::Char('h') => {
+                if let Some(o) = opt {
+                    if self.option_text(o).is_some() || o == Opt::Network || o == Opt::ClearCache {
+                        self.options.page_focus = false;
+                    } else {
+                        self.option_change(o, -1);
+                    }
                 }
             }
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => self.screen = self.options_return,
+            KeyCode::Right | KeyCode::Char('l') => {
+                if let Some(o) = opt {
+                    self.option_change(o, 1);
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if let Some(o) = opt {
+                    if let Some(t) = self.option_text(o) {
+                        let cur = t.clone();
+                        self.options.editing = Some(cur);
+                    } else {
+                        self.option_change(o, 1);
+                    }
+                }
+            }
+            KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc | KeyCode::Backspace => self.options.page_focus = false,
+            KeyCode::Char('q') => self.quit = true,
             _ => {}
         }
     }
@@ -1693,7 +2242,7 @@ impl App {
         if let Some(pl) = self.selected_playlist()
             && let Err(e) = playlist::save(&pl.path, &self.playlists.items)
         {
-            self.toast(&format!("Could not save {}: {e}", pl.name));
+            self.toast_err(&format!("Could not save {}: {e}", pl.name));
         }
     }
 
@@ -1797,7 +2346,7 @@ impl App {
                 }
                 self.toast(&msg);
             }
-            Err(e) => self.toast(&format!("Could not save {}: {e}", pl.name)),
+            Err(e) => self.toast_err(&format!("Could not save {}: {e}", pl.name)),
         }
         if self.screen == Screen::Playlists {
             self.refresh_playlists();
@@ -1852,7 +2401,7 @@ impl App {
                             }
                         }
                         Err(e) => {
-                            self.toast(&e);
+                            self.toast_err(&e);
                             self.popup =
                                 Some(Popup::Input { title, text, action: InputAction::NewPlaylist(kind, items) });
                         }
@@ -1863,7 +2412,7 @@ impl App {
                             self.refresh_playlists();
                         }
                         Err(e) => {
-                            self.toast(&e);
+                            self.toast_err(&e);
                             self.popup = Some(Popup::Input { title, text, action: InputAction::Rename(pl) });
                         }
                     },
@@ -1881,17 +2430,83 @@ impl App {
                 }
                 _ => self.popup = Some(Popup::Input { title, text, action }),
             },
-            Popup::Confirm { text, delete } => match k.code {
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                    match std::fs::remove_file(&delete.path) {
-                        Ok(()) => self.toast(&format!("Deleted \"{}\"", delete.name)),
-                        Err(e) => self.toast(&format!("Could not delete: {e}")),
-                    }
-                    self.refresh_playlists();
-                }
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {}
-                _ => self.popup = Some(Popup::Confirm { text, delete }),
+            Popup::Confirm { text, delete, yes } => match k.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => self.delete_playlist(&delete),
+                KeyCode::Enter if yes => self.delete_playlist(&delete),
+                KeyCode::Enter | KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {}
+                KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Tab
+                | KeyCode::BackTab
+                | KeyCode::Char('h')
+                | KeyCode::Char('l') => self.popup = Some(Popup::Confirm { text, delete, yes: !yes }),
+                _ => self.popup = Some(Popup::Confirm { text, delete, yes }),
             },
+            Popup::Menu { mut sel } => {
+                let items = self.menu_items();
+                match k.code {
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        sel = (sel + items.len() - 1) % items.len();
+                        self.popup = Some(Popup::Menu { sel });
+                    }
+                    KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+                        sel = (sel + 1) % items.len();
+                        self.popup = Some(Popup::Menu { sel });
+                    }
+                    KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
+                        self.run_menu(items[sel.min(items.len() - 1)])
+                    }
+                    KeyCode::Char(c @ '1'..='9') => {
+                        let i = c as usize - '1' as usize;
+                        if let Some(it) = items.get(i).copied() {
+                            self.run_menu(it);
+                        } else {
+                            self.popup = Some(Popup::Menu { sel });
+                        }
+                    }
+                    KeyCode::Esc | KeyCode::Left | KeyCode::F(2) | KeyCode::Char('q') => {}
+                    _ => self.popup = Some(Popup::Menu { sel }),
+                }
+            }
+        }
+    }
+
+    fn delete_playlist(&mut self, pl: &Playlist) {
+        match std::fs::remove_file(&pl.path) {
+            Ok(()) => self.toast(&format!("Deleted \"{}\"", pl.name)),
+            Err(e) => self.toast_err(&format!("Could not delete: {e}")),
+        }
+        self.refresh_playlists();
+    }
+
+    pub fn menu_items(&self) -> Vec<MenuItem> {
+        let mut v: Vec<MenuItem> = self.home_items().into_iter().map(MenuItem::Place).collect();
+        v.extend([MenuItem::Options, MenuItem::Help, MenuItem::Quit]);
+        v
+    }
+
+    fn run_menu(&mut self, it: MenuItem) {
+        match it {
+            MenuItem::Place(h) => self.open_place(h),
+            MenuItem::Options => self.open_options(),
+            MenuItem::Help => self.show_help = true,
+            MenuItem::Quit => self.quit = true,
+        }
+    }
+
+    /// Open a place of the PLACES pane (home, browser, menu, 1…9).
+    pub fn open_place(&mut self, h: HomeItem) {
+        if let Some(i) = self.home_items().iter().position(|x| *x == h) {
+            self.home_sel = i;
+        }
+        match h {
+            HomeItem::Playlists => self.open_playlists(None),
+            HomeItem::NowPlaying => self.screen = Screen::Player,
+            other => {
+                if let Some(cat) = other.category() {
+                    self.open_category(cat);
+                }
+            }
         }
     }
 
@@ -1899,12 +2514,12 @@ impl App {
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         let st = &mut self.playlists;
         match k.code {
-            KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('1') | KeyCode::Char('2') => {
-                st.tab = match k.code {
-                    KeyCode::Char('1') => PlKind::Music,
-                    KeyCode::Char('2') => PlKind::Video,
-                    _ => st.tab.other(),
-                };
+            // Tab moves between the panes (A5); 1 and 2 pick the tab.
+            KeyCode::Tab | KeyCode::BackTab => {
+                st.items_focus = !st.items_focus && !st.items.is_empty();
+            }
+            KeyCode::Char('1') | KeyCode::Char('2') => {
+                st.tab = if k.code == KeyCode::Char('1') { PlKind::Music } else { PlKind::Video };
                 st.sel = 0;
                 st.item_sel = 0;
                 st.items_focus = false;
@@ -1958,7 +2573,8 @@ impl App {
                     action: InputAction::NewPlaylist(kind, vec![]),
                 });
             }
-            KeyCode::Char('r') | KeyCode::F(2) => {
+            // e renames (F2 is the menu everywhere, r is repeat as in the player).
+            KeyCode::Char('e') => {
                 if let Some(pl) = self.selected_playlist() {
                     self.popup = Some(Popup::Input {
                         title: "Rename playlist".into(),
@@ -1979,8 +2595,9 @@ impl App {
                     }
                 } else if let Some(pl) = self.selected_playlist() {
                     self.popup = Some(Popup::Confirm {
-                        text: format!("Delete the playlist \"{}\"? Its media files are not touched.", pl.name),
+                        text: format!("Delete playlist \"{}\"? Its media files are not touched.", pl.name),
                         delete: pl,
+                        yes: false,
                     });
                 }
             }
@@ -1998,7 +2615,7 @@ impl App {
                 self.cfg.save();
                 self.toast(if on { "Video shuffle on" } else { "Video shuffle off" });
             }
-            KeyCode::Char('m') => match st.tab {
+            KeyCode::Char('r') => match st.tab {
                 PlKind::Music => self.cycle_music_loop(),
                 PlKind::Video => {
                     self.cfg.video_loop = self.cfg.video_loop.next();
@@ -2008,7 +2625,8 @@ impl App {
             },
             KeyCode::Char('o') => self.open_options(),
             KeyCode::Char('N') if self.audio.is_some() => self.screen = Screen::Player,
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => self.screen = Screen::Home,
+            KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Home,
+            KeyCode::Char('q') => self.quit = true,
             _ => {}
         }
     }

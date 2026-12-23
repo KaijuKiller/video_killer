@@ -9,7 +9,7 @@
 # Arch's own vlc package: the bundled VLC is private to video_killer.
 
 pkgname=video-killer-bin
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Terminal media browser with an audio player and visualizer, powered by a bundled VLC"
 arch=('x86_64' 'aarch64')
@@ -39,16 +39,9 @@ package() {
     ln -s /opt/video_killer/video_killer "$pkgdir/usr/bin/video_killer"
     ln -s /opt/video_killer/video_killer_offline "$pkgdir/usr/bin/video_killer_offline"
 
-    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/video_killer.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=video_killer
-Comment=Terminal media browser and player
-Exec=video_killer %F
-Terminal=true
-Categories=AudioVideo;Player;
-MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;
-EOF
+    # Desktop entries and icons (Icon=video_killer, OS10 style).
+    install -Dm644 -t "$pkgdir/usr/share/applications" "$srcdir"/video_killer/share/applications/*.desktop
+    cp -a "$srcdir/video_killer/share/icons" "$pkgdir/usr/share/"
 
     # video_killer's own licenses and notices; VLC's stay in /opt/video_killer/vlc/licenses
     install -d "$pkgdir/usr/share/licenses/$pkgname"

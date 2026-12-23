@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Download the complete corresponding source code of the bundled VLC and its
-# libraries (GPL/LGPL compliance), as listed in a bundle's SOURCES.txt, and
-# pack it for publishing next to the release:
+# libraries (GPL/LGPL compliance), as listed in the bundles' SOURCES.txt files,
+# and pack it as one archive for publishing next to the release:
 #
-#   packaging/collect-sources.sh dist/linux-x86_64/video_killer/vlc/licenses/SOURCES.txt \
-#       dist/video_killer-0.3.0-linux-x86_64-third-party-sources.tar
+#   packaging/collect-sources.sh \
+#       dist/linux-x86_64/video_killer/vlc/licenses/SOURCES.txt \
+#       dist/linux-aarch64/video_killer/vlc/licenses/SOURCES.txt \
+#       dist/video_killer-0.4.0-linux-third-party-sources.tar
 #
-# Uses a private apt configuration (deb-src entries for Ubuntu 24.04 "noble");
-# nothing is installed or changed on the system. Source packages are the same
-# for every architecture.
+# Give one SOURCES.txt per bundle, then the output file. Source packages are the
+# same for every architecture, so each is stored once; every list is kept as
+# SOURCES-<arch>.txt. Uses a private apt configuration (deb-src entries for
+# Ubuntu 24.04 "noble"); nothing is installed or changed on the system.
 set -euo pipefail
 
-LIST=${1:?usage: collect-sources.sh <SOURCES.txt> <output.tar>}
-OUT_TAR=${2:?usage: collect-sources.sh <SOURCES.txt> <output.tar>}
+[ $# -ge 2 ] || { echo "usage: collect-sources.sh <SOURCES.txt>... <output.tar>" >&2; exit 2; }
+OUT_TAR=${!#}
+LISTS=("${@:1:$#-1}")
 MIRROR=${MIRROR:-http://archive.ubuntu.com/ubuntu}
 SECURITY=${SECURITY_MIRROR:-http://security.ubuntu.com/ubuntu}
 SUITE=${SUITE:-noble}
@@ -33,7 +37,13 @@ apt-get "${APT_OPTS[@]}" update >/dev/null
 NAME=$(basename "$OUT_TAR" .tar)
 DEST="$WORK/$NAME"
 mkdir -p "$DEST"
-cp "$LIST" "$DEST/SOURCES.txt"
+# Each bundle's list, named after its architecture ("# Built from ... for x86_64.").
+n=0
+for list in "${LISTS[@]}"; do
+    n=$((n + 1))
+    arch=$(sed -n '1,5s/^# Built from .* for \([A-Za-z0-9_]*\)\.$/\1/p' "$list" | head -1)
+    cp "$list" "$DEST/SOURCES-${arch:-$n}.txt"
+done
 # Optional download cache shared between runs (SRC_CACHE=/some/dir).
 CACHE=${SRC_CACHE:-$WORK/cache}
 mkdir -p "$CACHE"
@@ -58,8 +68,11 @@ dsc_files() {
 
 missing=()
 total=0
+declare -A seen=()
 while read -r src ver _; do
     [[ -z "$src" || "$src" == \#* ]] && continue
+    [ -n "${seen[$src=$ver]:-}" ] && continue
+    seen[$src=$ver]=1
     total=$((total + 1))
     dsc="${src}_${ver#*:}.dsc"
     if [ ! -s "$CACHE/$dsc" ]; then
@@ -69,16 +82,18 @@ while read -r src ver _; do
     for f in $(dsc_files "$dsc"); do
         ln -f "$CACHE/$f" "$DEST/$f" 2>/dev/null || cp "$CACHE/$f" "$DEST/$f"
     done
-done < "$LIST"
+done < <(cat "${LISTS[@]}")
 
 cat > "$DEST/README.txt" <<EOF
 Complete corresponding source code of the third-party software bundled in the
-matching video_killer release package (VLC media player and the libraries it
-uses), as Ubuntu 24.04 source packages: for each package an .dsc file, the
-upstream .orig tarball(s) and the Ubuntu changes (.debian.tar / .diff).
+matching video_killer Linux release packages (VLC media player and the
+libraries it uses), as Ubuntu 24.04 source packages: for each package an .dsc
+file, the upstream .orig tarball(s) and the Ubuntu changes (.debian.tar / .diff).
+One archive covers every architecture: the source packages are the same.
 
 Unpack one with:   dpkg-source -x <package>_<version>.dsc
-SOURCES.txt lists which binary packages each source package produced.
+SOURCES-<arch>.txt lists, for each architecture's package, which source
+packages it uses and which binary packages each one produced.
 EOF
 if [ ${#missing[@]} -gt 0 ]; then
     printf '%s\n' "${missing[@]}" > "$DEST/MISSING.txt"
