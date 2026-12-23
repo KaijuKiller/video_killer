@@ -116,7 +116,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.buffer_mut().set_style(area, Style::new().bg(pal().bg).fg(pal().fg));
     // Video inside the terminal: the picture covers the top of the window,
     // the controls sit directly underneath. No header/footer.
-    if app.screen == Screen::Video && app.video.as_ref().is_some_and(|v| v.mode == crate::app::VideoMode::Embedded) {
+    if app.screen == Screen::Video
+        && app
+            .video
+            .as_ref()
+            .is_some_and(|v| matches!(v.mode, crate::app::VideoMode::Embedded | crate::app::VideoMode::Terminal))
+    {
         draw_embedded_video(f, app, area);
         if app.show_help {
             draw_help(f, app, area);
