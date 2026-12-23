@@ -37,10 +37,16 @@ include their own copy of VLC, so nothing else needs to be installed.
   - **Shuffle** plays every item once in random order before any repeats. **Repeat** is
     off, all or one. Music and video each keep their own setting.
   - `.m3u`, `.m3u8` and `.pls` files open from the browser or the command line.
-- **Video** opens fullscreen in a VLC window with an auto-hiding progress bar below the
+- **Video** in Kitty and Ghostty plays inside the terminal, with the app's own controls
+  under the picture. They slide away after "Hide controls after" (Off, 2, 3, 5 or 10 s)
+  and come back on any key or mouse movement. `f` switches to VLC's fullscreen window
+  and `f` or `Esc` there comes back, at the same position. Turn it off in Options →
+  "Video in Kitty / Ghostty". It needs the terminal on the same computer (not over SSH)
+  and doesn't work inside tmux.
+- In other terminals, **video** opens fullscreen in a VLC window with an auto-hiding progress bar below the
   picture; any key brings the bar back. `f` toggles fullscreen and `Esc` leaves it,
   without restarting the video. Video playlists play in a single window.
-  - **Experimental:** Options → "Video inside terminal (beta)" draws the video inside the
+  - **Experimental:** Options → "Video inside terminal, X11 (beta)" draws the video inside the
     terminal window instead, with the app's own controls under the picture. They slide
     away after "Hide controls after" (Off, 2, 3, 5 or 10 s) and come back on any key or
     mouse movement. It only works
@@ -194,6 +200,11 @@ Press `F1` (or `?`) on any screen for the full list.
   stdout. The spectrum (its own FFT), oscilloscope and VU meters read the real samples
   at the current playback position, with the EQ curve applied so the display matches
   what you hear. The next track of a playlist is decoded ahead of time.
+- **Video in Kitty and Ghostty**: VLC plays the file as usual (sound, timing, playlist),
+  but writes each decoded frame, at the moment it is due, into a pipe (its `yuv` video
+  output). video_killer scales the newest frame to the picture area and passes it to the
+  terminal with the kitty graphics protocol, through a temporary file the terminal reads
+  and deletes. Picture and sound follow VLC's clock, so they stay in sync.
 - **Thumbnails**: VLC grabs one frame through its `yuv` video output. The frame is
   downscaled and cached in `~/.cache/video_killer/thumbs`. Kitty and Ghostty show it as
   a real image through the kitty graphics protocol. Terminals with iTerm2 inline images

@@ -504,6 +504,9 @@ pub struct PlayerOpts {
     pub embed: Option<(u64, f64)>,
     /// Use VLC's plain X11 video output instead of OpenGL.
     pub x11_output: bool,
+    /// Write decoded frames into this pipe (YUV4MPEG2) instead of opening a
+    /// window: video inside a kitty-graphics terminal. The TUI has the controls.
+    pub frames: Option<PathBuf>,
     pub start_paused: bool,
     /// Playlist modes for a list of videos handed to one VLC.
     pub shuffle: bool,
@@ -560,10 +563,21 @@ impl Player {
         if o.start_paused {
             c.arg("--start-paused");
         }
-        if o.video && o.x11_output && cfg!(all(unix, not(target_os = "macos"))) {
+        if o.video && o.x11_output && o.frames.is_none() && cfg!(all(unix, not(target_os = "macos"))) {
             c.arg("--vout=xcb_x11");
         }
-        if let (true, Some((xid, zoom))) = (o.video, o.embed) {
+        if let (true, Some(fifo)) = (o.video, &o.frames) {
+            c.args([
+                "--vout=yuv",
+                "--yuv-yuv4mpeg2",
+                "--yuv-chroma=I420",
+                "--no-video-title-show",
+                "--no-osd",
+                "--no-fullscreen",
+                "--image-duration=-1",
+            ]);
+            c.arg(format!("--yuv-file={}", fifo.display()));
+        } else if let (true, Some((xid, zoom))) = (o.video, o.embed) {
             c.args([
                 "--no-video-title-show",
                 "--no-keyboard-events",
@@ -612,7 +626,7 @@ impl Player {
             c.arg(crate::offline::media_arg(f));
         }
         c.env("VK_CMD", &cmd_path)
-            .env("VK_OSD", if o.video && o.embed.is_none() { "1" } else { "0" })
+            .env("VK_OSD", if o.video && o.embed.is_none() && o.frames.is_none() { "1" } else { "0" })
             .env("VK_OSD_TIMEOUT", if o.osd_timeout == 0 { "86400".to_string() } else { o.osd_timeout.to_string() })
             .env("VK_BAR_CELLS", o.bar_cells.to_string());
 

@@ -8,6 +8,7 @@ mod offline;
 mod playlist;
 #[cfg(test)]
 mod snapshot;
+mod termvideo;
 mod theme;
 mod thumbs;
 mod ui;
@@ -70,6 +71,9 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
     // The inline image currently drawn on screen (file, area).
     let mut shown_image: Option<(std::path::PathBuf, Rect)> = None;
     let mut shown_kitty = false;
+    // Video inside the terminal: the painter, and the last frame drawn.
+    let mut painter: Option<termvideo::Painter> = None;
+    let mut painted: Option<(u64, Rect)> = None;
     loop {
         app.tick();
         app.image_req = None;
@@ -109,6 +113,30 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
             shown_image = want_key;
         }
 
+        // Video inside the terminal (kitty graphics): draw each new frame.
+        let size = terminal.size()?;
+        match app.terminal_frame(size.width) {
+            Some((frame, area)) => {
+                if painted != Some((frame.seq, area)) {
+                    let cell = termvideo::cell_size();
+                    painter.get_or_insert_with(Default::default).paint(&mut std::io::stdout(), &frame, area, cell)?;
+                    painted = Some((frame.seq, area));
+                }
+            }
+            None if painter.is_some() => {
+                painter = None;
+                painted = None;
+                // This deletes every image, previews too: draw them again.
+                shown_image = None;
+                shown_kitty = false;
+                let mut out = std::io::stdout();
+                out.write_all(thumbs::KITTY_CLEAR)?;
+                out.flush()?;
+                terminal.clear()?;
+            }
+            None => {}
+        }
+
         let timeout = app.frame_ms();
         if event::poll(Duration::from_millis(timeout))? {
             match event::read()? {
@@ -116,7 +144,8 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
                 Event::Mouse(m) => app.on_mouse(m),
                 Event::Resize(..) => {
                     app.on_resize();
-                    if std::mem::take(&mut shown_kitty) {
+                    painted = None;
+                    if std::mem::take(&mut shown_kitty) || painter.is_some() {
                         std::io::stdout().write_all(thumbs::KITTY_CLEAR)?;
                     }
                     shown_image = None;
@@ -126,7 +155,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
             }
         }
         if app.quit {
-            if shown_kitty {
+            if shown_kitty || painter.is_some() {
                 let mut out = std::io::stdout();
                 out.write_all(thumbs::KITTY_CLEAR)?;
                 out.flush()?;

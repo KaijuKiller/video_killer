@@ -163,6 +163,9 @@ pub const VIDEO_CONTROL_ROWS: u16 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum VideoMode {
+    /// Drawn by us inside the terminal (kitty graphics: Kitty, Ghostty),
+    /// controls underneath.
+    Terminal,
     /// Drawn inside the terminal window, controls underneath (X11).
     Embedded,
     /// VLC's own fullscreen window with its auto-hiding progress bar.
@@ -194,6 +197,8 @@ pub struct Video {
     /// when the last row step happened.
     pub ctrl_off: u16,
     pub ctrl_step: Instant,
+    /// Terminal mode: the pipe of decoded frames.
+    pub frames: Option<crate::termvideo::FrameSource>,
 }
 
 pub const PRESETS: &[(&str, f32, [f32; 10])] = &[
@@ -343,6 +348,7 @@ pub enum Opt {
     Volume,
     VizStyle,
     Fullscreen,
+    TermVideo,
     Embed,
     Output,
     BarBelow,
@@ -361,7 +367,7 @@ impl Opt {
         match self {
             Opt::Theme | Opt::Bright | Opt::Logo | Opt::Motion | Opt::Thumbs | Opt::Hidden => 0,
             Opt::SeekStep | Opt::Volume | Opt::VizStyle => 1,
-            Opt::Fullscreen | Opt::Embed | Opt::Output | Opt::BarBelow | Opt::HideAfter => 2,
+            Opt::Fullscreen | Opt::TermVideo | Opt::Embed | Opt::Output | Opt::BarBelow | Opt::HideAfter => 2,
             Opt::MusicDir | Opt::VideoDir | Opt::PicturesDir => 3,
             Opt::VlcPath | Opt::Network | Opt::ClearCache => 4,
         }
@@ -728,6 +734,7 @@ impl App {
             bar_cells: 30,
             embed: None,
             x11_output: false,
+            frames: None,
             start_paused: false,
             shuffle: false,
             loop_mode: LoopMode::Off,
@@ -1042,7 +1049,9 @@ impl App {
         self.video = None;
         let Some(vlc) = self.vlc() else { return };
         let size = crate::thumbs::source_size(&vlc, &list[index]);
-        let mode = if self.cfg.start_fullscreen {
+        let mode = if self.terminal_video_ok() {
+            VideoMode::Terminal
+        } else if self.cfg.start_fullscreen {
             VideoMode::Fullscreen
         } else if self.embed_layout(size).is_some() {
             VideoMode::Embedded
@@ -1053,6 +1062,42 @@ impl App {
         if self.video.is_some() {
             self.screen = Screen::Video;
         }
+    }
+
+    /// Video can be drawn inside this terminal (kitty graphics).
+    pub fn terminal_video_ok(&self) -> bool {
+        self.cfg.terminal_video && crate::termvideo::available()
+    }
+
+    /// The mode that shows video inside the terminal here, if any.
+    fn inline_mode(&self, size: Option<(usize, usize)>) -> Option<VideoMode> {
+        if self.terminal_video_ok() {
+            Some(VideoMode::Terminal)
+        } else if self.embed_layout(size).is_some() {
+            Some(VideoMode::Embedded)
+        } else {
+            None
+        }
+    }
+
+    /// Terminal mode, video screen showing: the newest frame and the area
+    /// above the controls to draw it in. None while help or a popup is up.
+    pub fn terminal_frame(&self, cols: u16) -> Option<(std::sync::Arc<crate::termvideo::Frame>, Rect)> {
+        let v = self.video.as_ref()?;
+        if self.screen != Screen::Video || v.mode != VideoMode::Terminal || self.show_help || self.popup.is_some() {
+            return None;
+        }
+        let frame = v.frames.as_ref()?.latest()?;
+        Some((frame, Rect { x: 0, y: 0, width: cols, height: v.pic_rows }))
+    }
+
+    /// Terminal mode: rows for the picture (above the controls), and the
+    /// picture area's size in pixels.
+    fn terminal_layout() -> (u16, (usize, usize)) {
+        let (cols, rows) = ratatui::crossterm::terminal::size().unwrap_or((80, 24));
+        let pic_rows = rows.saturating_sub(VIDEO_CONTROL_ROWS).max(1);
+        let (cw, ch) = crate::termvideo::cell_size().unwrap_or((10.0, 20.0));
+        (pic_rows, ((cols as f64 * cw) as usize, (pic_rows as f64 * ch) as usize))
     }
 
     /// Where an embedded video goes: (terminal window id, zoom, picture rows).
@@ -1092,9 +1137,16 @@ impl App {
     ) -> Option<Video> {
         let embed = if mode == VideoMode::Embedded { self.embed_layout(size) } else { None };
         let mode = if mode == VideoMode::Embedded && embed.is_none() { VideoMode::Window } else { mode };
+        let frames = if mode == VideoMode::Terminal { crate::termvideo::FrameSource::new() } else { None };
+        let mode = if mode == VideoMode::Terminal && frames.is_none() { VideoMode::Window } else { mode };
+        let term_rows = frames.as_ref().map(|f| {
+            let (rows, (w, h)) = Self::terminal_layout();
+            f.set_max(w, h);
+            rows
+        });
         // Separate window: reserve a strip under the picture for VLC's own bar.
         let pad_bottom = match size {
-            Some((w, h)) if self.cfg.bar_below && kind == Kind::Video && embed.is_none() => {
+            Some((w, h)) if self.cfg.bar_below && kind == Kind::Video && embed.is_none() && frames.is_none() => {
                 // Portrait video stacks the bar over three lines: more room.
                 let frac = if w < h { 0.32 } else { 0.2 };
                 ((h as f64 * frac).round() as u32 + 1) & !1
@@ -1122,6 +1174,7 @@ impl App {
             bar_cells,
             embed: embed.map(|(xid, zoom, _)| (xid, zoom)),
             x11_output: self.cfg.x11_output,
+            frames: frames.as_ref().map(|f| f.fifo.clone()),
             start_paused: paused,
             shuffle: self.cfg.video_shuffle && list.len() > 1,
             loop_mode: self.cfg.video_loop,
@@ -1141,13 +1194,14 @@ impl App {
                 kind,
                 size,
                 mode,
-                pic_rows: embed.map(|e| e.2).unwrap_or(0),
+                pic_rows: term_rows.or(embed.map(|e| e.2)).unwrap_or(0),
                 fs_seen: false,
                 fs_state_since: (false, Instant::now()),
                 spawned_at: Instant::now(),
                 last_key: Instant::now(),
                 ctrl_off: 0,
                 ctrl_step: Instant::now(),
+                frames,
             }),
             Err(e) => {
                 self.toast_err(&e);
@@ -1174,6 +1228,15 @@ impl App {
     /// Terminal resized: keep an embedded video fitted above the controls.
     pub fn on_resize(&mut self) {
         let Some(v) = &self.video else { return };
+        if v.mode == VideoMode::Terminal {
+            let (rows, (w, h)) = Self::terminal_layout();
+            let v = self.video.as_mut().unwrap();
+            v.pic_rows = rows;
+            if let Some(f) = &v.frames {
+                f.set_max(w, h);
+            }
+            return;
+        }
         if v.mode != VideoMode::Embedded {
             return;
         }
@@ -1192,6 +1255,7 @@ impl App {
     /// Milliseconds to wait for input before the next frame.
     pub fn frame_ms(&self) -> u64 {
         match (&self.video, self.screen) {
+            (Some(v), Screen::Video) if v.mode == VideoMode::Terminal => 8,
             (Some(v), Screen::Video) if v.mode == VideoMode::Embedded => {
                 if v.ctrl_off != self.controls_target() {
                     20
@@ -1257,7 +1321,8 @@ impl App {
         // Fullscreen VLC window left fullscreen (f / Esc pressed in VLC):
         // go back to the video inside the terminal.
         let mut back_to_embedded = false;
-        let can_embed = self.video.as_ref().is_some_and(|v| self.embed_layout(v.size).is_some());
+        let inline = self.video.as_ref().and_then(|v| self.inline_mode(v.size));
+        let can_embed = inline.is_some();
         if let Some(v) = &mut self.video
             && v.mode == VideoMode::Fullscreen
             && v.player.alive()
@@ -1275,8 +1340,8 @@ impl App {
                 back_to_embedded = true;
             }
         }
-        if back_to_embedded {
-            self.switch_video_mode(VideoMode::Embedded);
+        if back_to_embedded && let Some(m) = inline {
+            self.switch_video_mode(m);
         }
 
         // Video finished or failed?
@@ -1897,7 +1962,7 @@ impl App {
 
     fn key_video(&mut self, k: KeyEvent) {
         let step = self.cfg.seek_step as f64;
-        let can_embed = self.video.as_ref().is_some_and(|v| self.embed_layout(v.size).is_some());
+        let inline = self.video.as_ref().and_then(|v| self.inline_mode(v.size));
         let Some(v) = &mut self.video else {
             self.screen = Screen::Browser;
             return;
@@ -1906,7 +1971,8 @@ impl App {
         let mode = v.mode;
         let p = &v.player;
         // Every key in the TUI also brings back the on-video progress bar.
-        if mode != VideoMode::Embedded {
+        let in_term = matches!(mode, VideoMode::Embedded | VideoMode::Terminal);
+        if !in_term {
             p.show_osd();
         }
         match k.code {
@@ -1929,8 +1995,8 @@ impl App {
                 self.cfg.save();
             }
             KeyCode::Char('f') | KeyCode::F(11) => match mode {
-                VideoMode::Embedded => self.switch_video_mode(VideoMode::Fullscreen),
-                VideoMode::Fullscreen if can_embed => self.switch_video_mode(VideoMode::Embedded),
+                VideoMode::Embedded | VideoMode::Terminal => self.switch_video_mode(VideoMode::Fullscreen),
+                VideoMode::Fullscreen if let Some(m) = inline => self.switch_video_mode(m),
                 _ => p.toggle_fullscreen(),
             },
             KeyCode::Up | KeyCode::Char('+') | KeyCode::Char('=') => {
@@ -1943,11 +2009,11 @@ impl App {
                 p.set_volume(self.cfg.volume);
                 self.cfg.save();
             }
-            KeyCode::Esc if mode == VideoMode::Fullscreen && can_embed => {
-                self.switch_video_mode(VideoMode::Embedded);
+            KeyCode::Esc if mode == VideoMode::Fullscreen && inline.is_some() => {
+                self.switch_video_mode(inline.unwrap());
             }
             // VLC's own window is fullscreen: Esc leaves fullscreen (next Esc stops).
-            KeyCode::Esc if mode != VideoMode::Embedded && p.status().fullscreen => {
+            KeyCode::Esc if !in_term && p.status().fullscreen => {
                 p.toggle_fullscreen();
             }
             KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('v') | KeyCode::Backspace => {
@@ -1991,6 +2057,11 @@ impl App {
             }
             m => m.label().to_string(),
         };
+        let term_video = match (c.terminal_video, crate::termvideo::available()) {
+            (false, _) => "Off (VLC window)".to_string(),
+            (true, true) => "On".to_string(),
+            (true, false) => "On · not available here (needs Kitty or Ghostty, not over SSH or in tmux)".to_string(),
+        };
         let embed = match (&self.x11_window, c.embed_video) {
             (_, false) => "Off (separate VLC window)".to_string(),
             (Some(_), true) => "On (experimental)".to_string(),
@@ -2019,7 +2090,8 @@ impl App {
             (Opt::Volume, "Volume", format!("{}%", c.volume)),
             (Opt::VizStyle, "Visualizer", crate::viz::STYLES[c.viz_style % crate::viz::STYLES.len()].to_string()),
             (Opt::Fullscreen, "Start videos in fullscreen", onoff(c.start_fullscreen)),
-            (Opt::Embed, "Video inside terminal (beta)", embed),
+            (Opt::TermVideo, "Video in Kitty / Ghostty", term_video),
+            (Opt::Embed, "Video inside terminal, X11 (beta)", embed),
             (Opt::Output, "Video output", if c.x11_output { "X11 (compatible)".into() } else { "Auto".into() }),
             (Opt::BarBelow, "Fullscreen bar below picture", onoff(c.bar_below)),
             (Opt::HideAfter, "Hide controls after", hide),
@@ -2071,6 +2143,7 @@ impl App {
             }
             Opt::Motion => c.motion = !c.motion,
             Opt::Fullscreen => c.start_fullscreen = !c.start_fullscreen,
+            Opt::TermVideo => c.terminal_video = !c.terminal_video,
             Opt::Embed => c.embed_video = !c.embed_video,
             Opt::Output => c.x11_output = !c.x11_output,
             Opt::BarBelow => c.bar_below = !c.bar_below,

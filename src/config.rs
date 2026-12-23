@@ -106,6 +106,8 @@ pub struct Config {
     pub start_fullscreen: bool,
     /// Draw the video inside the terminal window (X11 terminals).
     pub embed_video: bool,
+    /// Kitty / Ghostty: play video inside the terminal (kitty graphics).
+    pub terminal_video: bool,
     /// Force VLC's plain X11 video output (for systems where OpenGL output fails).
     pub x11_output: bool,
     pub bar_below: bool,
@@ -153,6 +155,7 @@ impl Default for Config {
         Config {
             start_fullscreen: true,
             embed_video: false,
+            terminal_video: true,
             x11_output: false,
             bar_below: true,
             osd_timeout: 3,
@@ -224,6 +227,7 @@ impl Config {
                 "config_version" => version = v.parse().unwrap_or(0),
                 "start_fullscreen" => c.start_fullscreen = bool_val(v),
                 "embed_video" => c.embed_video = bool_val(v),
+                "terminal_video" => c.terminal_video = bool_val(v),
                 "x11_output" => c.x11_output = bool_val(v),
                 "bar_below" => c.bar_below = bool_val(v),
                 "osd_timeout" => c.osd_timeout = v.parse().unwrap_or(3).min(30),
@@ -291,7 +295,7 @@ impl Config {
              seek_step={}\nvolume={}\nmusic_dir={}\nvideo_dir={}\npictures_dir={}\n\
              vlc_path={}\neq_enabled={}\neq_preamp={:.1}\neq_bands={}\n\
              music_shuffle={}\nmusic_loop={}\nvideo_shuffle={}\nvideo_loop={}\nviz_style={}\n\
-             theme={}\nlogo_style={}\nmotion={}\n",
+             theme={}\nlogo_style={}\nmotion={}\nterminal_video={}\n",
             self.start_fullscreen,
             self.embed_video,
             self.x11_output,
@@ -316,6 +320,7 @@ impl Config {
             self.theme_value(),
             self.logo_style,
             self.motion,
+            self.terminal_video,
         );
         let _ = fs::write(dir.join("config"), text);
     }
