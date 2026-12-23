@@ -282,7 +282,6 @@ fn draw_top(f: &mut Frame, app: &mut App, area: Rect) {
     // Options button: filled accent; in Bright also a bright edge.
     if btn_w > 0 {
         let b = Rect { x: area.right() - btn_w, y: area.y, width: btn_w, height: area.height };
-        let on_options = app.screen == Screen::Options;
         let fill = Style::new().bg(p.accent).fg(p.on_accent).add_modifier(Modifier::BOLD);
         buf.set_style(b, fill);
         if p.bright_mode && b.height >= 3 {
@@ -292,7 +291,7 @@ fn draw_top(f: &mut Frame, app: &mut App, area: Rect) {
                 .border_style(Style::new().bg(p.accent).fg(p.bright));
             ratatui::widgets::Widget::render(edge, b, buf);
         }
-        let label = if on_options { "options" } else { "Options" };
+        let label = "Options";
         let lx = b.x + (b.width - width_of(label)) / 2;
         put(buf, lx, b.y + b.height / 2, label, fill, b.right());
         hits.push((b, Hit::Options));

@@ -1011,6 +1011,52 @@ pub fn grab_frame(vlc: &Path, file: &Path, start: f64, out: &Path) -> bool {
     fs::metadata(out).map(|m| m.len() > 64).unwrap_or(false)
 }
 
+// ---------------------------------------------------------------------------
+// Stand-ins for screenshots and tests (no VLC needed)
+
+#[cfg(test)]
+impl Player {
+    /// A player with no VLC behind it, playing `item` at `pos` of `len` seconds.
+    pub fn fake(item: &Path, pos: f64, len: f64) -> Player {
+        let status = Status {
+            state: PlayState::Playing,
+            time_us: (pos * 1e6) as i64,
+            length_us: (len * 1e6) as i64,
+            volume: 256,
+            fullscreen: false,
+            anchor: Instant::now(),
+            alive: true,
+            got_status: true,
+            item: Some(item.to_path_buf()),
+        };
+        Player {
+            child: Command::new("sleep").arg("30").spawn().expect("sleep"),
+            cmd_path: PathBuf::from("/nonexistent/video_killer-fake-cmd"),
+            cmd: Mutex::new(File::create("/dev/null").expect("/dev/null")),
+            status: Arc::new(Mutex::new(status)),
+            stderr: Arc::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl PcmStream {
+    /// Fully decoded stereo samples at PCM_RATE.
+    pub fn from_samples(left: Vec<i16>, right: Vec<i16>) -> PcmStream {
+        let peaks = left
+            .chunks(PEAK_BLOCK)
+            .zip(right.chunks(PEAK_BLOCK))
+            .filter(|(l, _)| l.len() == PEAK_BLOCK)
+            .map(|(l, r)| {
+                let m = l.iter().zip(r).map(|(a, b)| ((*a as i32 + *b as i32) / 2) as i16);
+                m.fold((i16::MAX, i16::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+            })
+            .collect();
+        let pcm = Pcm { left, right, peaks, done: true };
+        PcmStream { data: Arc::new(Mutex::new(pcm)), child: Arc::new(Mutex::new(None)) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

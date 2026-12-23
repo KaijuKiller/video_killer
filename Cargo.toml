@@ -10,7 +10,7 @@ readme = "README.md"
 repository = "https://github.com/KaijuKiller/video_killer"
 keywords = ["tui", "media-player", "vlc", "ratatui", "visualizer"]
 categories = ["command-line-utilities", "multimedia"]
-exclude = ["/dist", "/packaging", "/.github"]
+exclude = ["/dist", "/packaging", "/.github", "/assets/screenshots"]
 
 [features]
 # Network-isolated VLC (see src/offline.rs):  cargo build --release --features offline

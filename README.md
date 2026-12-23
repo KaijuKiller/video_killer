@@ -1,9 +1,11 @@
 # video_killer
 
-A stripped-down media browser for the terminal, in red and black, with an audio player and visualizer. It is written in Rust with
+A stripped-down media browser for the terminal, in red and black (or one of five other themes), with an audio player and visualizer. It is written in Rust with
 [ratatui](https://ratatui.rs) (its only direct dependency) and uses
 [VLC](https://www.videolan.org/vlc/) for all playback and decoding. Release packages
 include their own copy of VLC, so nothing else needs to be installed.
+
+![The music player: big time digits, spectrum, equalizer, visualizer and playlist](assets/screenshots/player.png)
 
 - **Home**: numbered places (Videos, Music, Pictures, Files, Playlists, Now playing) with a
   preview of each, under the video_killer logo. The Options button sits top right; `F2`
@@ -48,6 +50,20 @@ include their own copy of VLC, so nothing else needs to be installed.
 - **Options**: fullscreen start, playing inside the terminal, video output, bar placement
   and timeout, thumbnail mode, hidden files, seek step, volume, folders and the VLC path.
   They are saved to `~/.config/video_killer/config`.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Browser: places, a folder of films and the preview pane](assets/screenshots/browser.png) | ![Fullscreen visualizer, Mirror style](assets/screenshots/visualizer.png) |
+| **Browser** with places, sizes and a preview pane | **Visualizer** filling the terminal (`f`), one of ten styles |
+| ![Playlists screen with music and video tabs](assets/screenshots/playlists.png) | ![Options, Appearance page with the logo preview](assets/screenshots/options.png) |
+| **Playlists**, saved as standard `.m3u8` files | **Options**: theme, Bright, logo style, motion and more |
+
+![The home screen in the six themes, each with a different logo style](assets/screenshots/themes.png)
+
+*The six themes (Bright variant), each shown with a different logo style: Entropy, Cobalt,
+Emerald / Amber, Amethyst, Mono.*
 
 ## Downloads
 
@@ -214,6 +230,7 @@ cargo fmt
 cargo clippy --all-targets -- -D warnings
 cargo test
 python3 packaging/third_party_licenses.py   # after changing dependencies
+packaging/screenshots/make.sh               # remake the README screenshots after UI changes
 ```
 
 `.github/workflows/ci.yml` checks all of this on every push and pull request, including

@@ -1390,6 +1390,29 @@ impl App {
         }
     }
 
+    /// Test-only: play `list[index]` in the music player at `pos` of `len`
+    /// seconds, with `pcm` as its decoded audio, without VLC (screenshots).
+    #[cfg(test)]
+    pub fn demo_audio(&mut self, list: Vec<PathBuf>, index: usize, pos: f64, len: f64, pcm: PcmStream) {
+        self.play_audio_list(list.clone(), index, None);
+        let a = self.audio.as_mut().expect("audio");
+        a.player = Some(vlc::Player::fake(&list[index], pos, len));
+        a.pcm = pcm;
+        a.stopped = false;
+        a.length_hint = len;
+        a.file_size = (len * 320_000.0 / 8.0) as u64;
+        self.message = None; // "VLC not found" from the real start attempt
+        self.screen = Screen::Player;
+    }
+
+    /// Test-only: run the visualizer analysis `n` times (screenshots).
+    #[cfg(test)]
+    pub fn demo_viz_frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.update_viz();
+        }
+    }
+
     /// The UI tells us how many spectrum bars fit; resize the analyzer output.
     pub fn set_bar_count(&mut self, n: usize) {
         if let Some(a) = &mut self.audio
