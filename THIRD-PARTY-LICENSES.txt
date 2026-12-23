@@ -1,4 +1,4 @@
-THIRD-PARTY SOFTWARE LICENSES - video_killer 0.3.0
+THIRD-PARTY SOFTWARE LICENSES - video_killer 0.4.0
 ==============================================================================
 
 video_killer is licensed under MIT OR Apache-2.0 (see LICENSE-MIT and
