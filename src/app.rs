@@ -1996,7 +1996,7 @@ impl App {
             }
             KeyCode::Char('f') | KeyCode::F(11) => match mode {
                 VideoMode::Embedded | VideoMode::Terminal => self.switch_video_mode(VideoMode::Fullscreen),
-                VideoMode::Fullscreen if let Some(m) = inline => self.switch_video_mode(m),
+                VideoMode::Fullscreen if inline.is_some() => self.switch_video_mode(inline.unwrap()),
                 _ => p.toggle_fullscreen(),
             },
             KeyCode::Up | KeyCode::Char('+') | KeyCode::Char('=') => {
