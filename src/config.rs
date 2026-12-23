@@ -7,6 +7,7 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ThumbMode {
     Auto,
+    Kitty,
     Imgcat,
     Ascii,
     Off,
@@ -16,6 +17,7 @@ impl ThumbMode {
     pub fn label(self) -> &'static str {
         match self {
             ThumbMode::Auto => "Auto",
+            ThumbMode::Kitty => "Kitty graphics",
             ThumbMode::Imgcat => "imgcat",
             ThumbMode::Ascii => "ASCII art",
             ThumbMode::Off => "Off",
@@ -23,7 +25,8 @@ impl ThumbMode {
     }
     pub fn next(self) -> Self {
         match self {
-            ThumbMode::Auto => ThumbMode::Imgcat,
+            ThumbMode::Auto => ThumbMode::Kitty,
+            ThumbMode::Kitty => ThumbMode::Imgcat,
             ThumbMode::Imgcat => ThumbMode::Ascii,
             ThumbMode::Ascii => ThumbMode::Off,
             ThumbMode::Off => ThumbMode::Auto,
@@ -32,13 +35,15 @@ impl ThumbMode {
     pub fn prev(self) -> Self {
         match self {
             ThumbMode::Auto => ThumbMode::Off,
-            ThumbMode::Imgcat => ThumbMode::Auto,
+            ThumbMode::Kitty => ThumbMode::Auto,
+            ThumbMode::Imgcat => ThumbMode::Kitty,
             ThumbMode::Ascii => ThumbMode::Imgcat,
             ThumbMode::Off => ThumbMode::Ascii,
         }
     }
     fn parse(s: &str) -> Self {
         match s {
+            "kitty" => ThumbMode::Kitty,
             "imgcat" => ThumbMode::Imgcat,
             "ascii" => ThumbMode::Ascii,
             "off" => ThumbMode::Off,
@@ -48,6 +53,7 @@ impl ThumbMode {
     fn key(self) -> &'static str {
         match self {
             ThumbMode::Auto => "auto",
+            ThumbMode::Kitty => "kitty",
             ThumbMode::Imgcat => "imgcat",
             ThumbMode::Ascii => "ascii",
             ThumbMode::Off => "off",

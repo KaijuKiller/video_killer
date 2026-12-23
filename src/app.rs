@@ -386,7 +386,8 @@ pub struct App {
     pub options: OptionsState,
     pub options_return: Screen,
     pub thumbs: Thumbs,
-    pub inline_images: bool,
+    /// How previews are drawn as real images; None for ASCII art.
+    pub image_proto: Option<crate::thumbs::Proto>,
     pub message: Option<(String, Instant)>,
     /// The message is an error (shown in the error colour).
     pub message_is_error: bool,
@@ -519,7 +520,7 @@ impl App {
             options: OptionsState { cat: 0, page_focus: false, sel: 0, editing: None },
             options_return: Screen::Home,
             thumbs,
-            inline_images: false,
+            image_proto: None,
             message: None,
             message_is_error: false,
             quit: false,
@@ -557,10 +558,12 @@ impl App {
 
     pub fn update_inline_mode(&mut self) {
         use crate::config::ThumbMode::*;
-        self.inline_images = match self.cfg.thumb_mode {
-            Auto => crate::thumbs::terminal_supports_inline_images(),
-            Imgcat => true,
-            Ascii | Off => false,
+        use crate::thumbs::Proto;
+        self.image_proto = match self.cfg.thumb_mode {
+            Auto => crate::thumbs::detect_protocol(),
+            Kitty => Some(Proto::Kitty),
+            Imgcat => Some(Proto::Iterm),
+            Ascii | Off => None,
         };
     }
 
@@ -1973,8 +1976,10 @@ impl App {
         let thumbs = match c.thumb_mode {
             crate::config::ThumbMode::Auto => format!(
                 "Auto ({})",
-                if !self.inline_images {
+                if self.image_proto.is_none() {
                     "ASCII art"
+                } else if self.image_proto == Some(crate::thumbs::Proto::Kitty) {
+                    "Kitty graphics"
                 } else if self.thumbs.has_imgcat() {
                     "imgcat"
                 } else {

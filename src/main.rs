@@ -69,23 +69,38 @@ fn main() -> std::io::Result<()> {
 fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::Result<()> {
     // The inline image currently drawn on screen (file, area).
     let mut shown_image: Option<(std::path::PathBuf, Rect)> = None;
+    let mut shown_kitty = false;
     loop {
         app.tick();
         app.image_req = None;
         terminal.draw(|f| ui::draw(f, app))?;
 
-        // imgcat thumbnails are drawn on top of the ratatui frame.
+        // Image previews are drawn on top of the ratatui frame.
         let want = app.image_req.take();
         let want_key = want.as_ref().map(|(t, r)| (t.image_file.clone(), *r));
         if want_key != shown_image {
             if shown_image.is_some() {
-                // Wipe the old image: full repaint.
+                // Wipe the old image: full repaint. Kitty images are separate
+                // from the text, so delete them first.
+                if shown_kitty {
+                    let mut out = std::io::stdout();
+                    out.write_all(thumbs::KITTY_CLEAR)?;
+                    out.flush()?;
+                    shown_kitty = false;
+                }
                 terminal.clear()?;
                 terminal.draw(|f| ui::draw(f, app))?;
                 app.image_req = None;
             }
-            if let Some((thumb, r)) = want {
-                let bytes = app.thumbs.inline_bytes(&thumb, r.width, r.height).to_vec();
+            if let Some((thumb, r)) = want
+                && let Some(proto) = app.image_proto
+            {
+                let cell = ratatui::crossterm::terminal::window_size()
+                    .ok()
+                    .filter(|w| w.width > 0 && w.height > 0 && w.columns > 0 && w.rows > 0)
+                    .map(|w| (w.width as f64 / w.columns as f64, w.height as f64 / w.rows as f64));
+                let bytes = app.thumbs.inline_bytes(&thumb, r.width, r.height, proto, cell).to_vec();
+                shown_kitty = proto == thumbs::Proto::Kitty;
                 let mut out = std::io::stdout();
                 queue!(out, MoveTo(r.x, r.y))?;
                 out.write_all(&bytes)?;
@@ -101,6 +116,9 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
                 Event::Mouse(m) => app.on_mouse(m),
                 Event::Resize(..) => {
                     app.on_resize();
+                    if std::mem::take(&mut shown_kitty) {
+                        std::io::stdout().write_all(thumbs::KITTY_CLEAR)?;
+                    }
                     shown_image = None;
                     terminal.clear()?;
                 }
@@ -108,6 +126,11 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> std::io::
             }
         }
         if app.quit {
+            if shown_kitty {
+                let mut out = std::io::stdout();
+                out.write_all(thumbs::KITTY_CLEAR)?;
+                out.flush()?;
+            }
             return Ok(());
         }
     }
