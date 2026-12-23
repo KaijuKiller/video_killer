@@ -68,14 +68,17 @@ Emerald / Amber, Amethyst, Mono.*
 ## Downloads
 
 Get them from the [Releases page](https://github.com/KaijuKiller/video_killer/releases).
-`<version>` is the release number, for example `0.3.0`.
+`<version>` is the release number, for example `0.4.0`.
 
 | Platform | Portable (run from any folder) | Installable |
 |---|---|---|
 | Linux x86_64 / Arch | `video_killer-<version>-linux-x86_64.tar.gz` (VLC included) | `video-killer-bin-<version>-1-x86_64.pkg.tar.zst` → `sudo pacman -U <file>` |
 | Raspberry Pi 4/5, Arch Linux ARM (aarch64) | `video_killer-<version>-linux-aarch64.tar.gz` (VLC included) | `video-killer-bin-<version>-1-aarch64.pkg.tar.zst` → `sudo pacman -U <file>` |
-| Windows 10/11 x64 | `video_killer-<version>-windows-x86_64-portable.zip` (if it has no `vlc` folder, run `get-vlc.cmd` once) | `video_killer-<version>-windows-x86_64-setup.exe` (downloads VLC during setup if not included) |
+| Windows 10/11 x64 | `video_killer-<version>-windows-x86_64-portable.zip` (if it has no `vlc` folder, run `get-vlc.cmd` once) | `video_killer-<version>-windows-x86_64-setup.zip`: run the `setup.exe` inside (downloads VLC during setup if not included) |
 | macOS 11+ (Apple Silicon and Intel) | `video_killer-<version>-macos-universal.tar.gz` (if it has no `vlc` folder, run `./get-vlc.sh` once) | `video_killer-<version>-macos-universal.pkg`, or `install.command` from the tarball |
+
+On Nix or NixOS, `nix run github:KaijuKiller/video_killer` runs it with nixpkgs' VLC
+(`nix profile install github:KaijuKiller/video_killer` to install it).
 
 `SHA256SUMS` lists the checksums of every file. The `*-linux-third-party-sources.tar` and
 `vlc-*.tar.xz` files are the source code of the bundled VLC (see [License](#license)); you
