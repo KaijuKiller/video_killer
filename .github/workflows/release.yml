@@ -59,17 +59,38 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y vlc-bin vlc-plugin-base vlc-plugin-video-output patchelf
       - name: Bundle
         run: packaging/bundle-linux.sh
-      - name: Source code of the bundled software (GPL/LGPL)
-        run: |
-          v=${{ needs.version.outputs.version }}
-          packaging/collect-sources.sh dist/linux-${{ matrix.arch }}/video_killer/vlc/licenses/SOURCES.txt \
-            dist/video_killer-$v-linux-${{ matrix.arch }}-third-party-sources.tar
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
-          path: |
-            dist/video_killer-*-linux-${{ matrix.arch }}.tar.gz
-            dist/video_killer-*-linux-${{ matrix.arch }}-third-party-sources.tar
+          path: dist/video_killer-*-linux-${{ matrix.arch }}.tar.gz
+          compression-level: 0
+      # The list of bundled source packages, for the combined source archive.
+      - run: cp dist/linux-${{ matrix.arch }}/video_killer/vlc/licenses/SOURCES.txt SOURCES-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-list-${{ matrix.arch }}
+          path: SOURCES-${{ matrix.arch }}.txt
+
+  # One archive with the source code of everything bundled in either Linux
+  # package (GPL/LGPL); the source packages are the same for both.
+  sources:
+    needs: [version, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sources-list-*
+          path: lists
+          merge-multiple: true
+      - name: Source code of the bundled software (GPL/LGPL)
+        run: |
+          packaging/collect-sources.sh lists/SOURCES-x86_64.txt lists/SOURCES-aarch64.txt \
+            dist/video_killer-${{ needs.version.outputs.version }}-linux-third-party-sources.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-sources
+          path: dist/video_killer-*-linux-third-party-sources.tar
           compression-level: 0
 
   arch:
@@ -79,7 +100,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          pattern: linux-*
+          pattern: linux-*64 # the x86_64 and aarch64 tarballs, not linux-sources
           merge-multiple: true
           path: pkg
       - name: makepkg (x86_64 and aarch64)
@@ -144,7 +165,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [version, linux, arch, windows, macos]
+    needs: [version, linux, sources, arch, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -157,6 +178,7 @@ jobs:
       - name: Checksums and release notes
         run: |
           v=${{ needs.version.outputs.version }}
+          rm -f out/SOURCES-*.txt # only used to build the source archive
           (cd out && sha256sum * > SHA256SUMS)
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
           cat >> notes.md <<'EOF'
@@ -165,7 +187,7 @@ jobs:
           Release packages include VLC media player (GNU GPL v2+ / LGPL v2.1+) and the libraries it uses,
           unmodified. Their license files are in each package (`vlc/licenses`, `THIRD-PARTY-NOTICES.md`);
           the complete corresponding source code is attached below
-          (`*-third-party-sources.tar` for Linux, `vlc-*.tar.xz` for Windows and macOS).
+          (`*-linux-third-party-sources.tar` for both Linux packages, `vlc-*.tar.xz` for Windows and macOS).
           EOF
       - uses: softprops/action-gh-release@v2
         with:

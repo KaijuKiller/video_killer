@@ -25,6 +25,9 @@ All notable changes to video_killer. Versions follow [Semantic Versioning](https
   music and video and `Tab` moves between the panes.
 - `Esc` no longer leaves the app from the home screen.
 - Error messages are shown in the error colour.
+- The Linux packages' third-party source code is one archive for both architectures,
+  `video_killer-<version>-linux-third-party-sources.tar`, instead of one per
+  architecture (the source packages are the same; this halves the download).
 
 ## [0.3.0] - first public release
 

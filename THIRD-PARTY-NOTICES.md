@@ -24,7 +24,7 @@ control script (`assets/video_killer.lua`, part of video_killer).
 
 | Package | Where the VLC binaries come from | Licenses included | Corresponding source code |
 |---|---|---|---|
-| Linux x86_64 / aarch64, Arch packages | Ubuntu 24.04 binary packages | `vlc/licenses/`: every package's copyright file, the full license texts (`common-licenses/`), and `SOURCES.txt` listing the exact source packages | `video_killer-<version>-linux-<arch>-third-party-sources.tar` on the release page. Rebuild it with `packaging/collect-sources.sh` |
+| Linux x86_64 / aarch64, Arch packages | Ubuntu 24.04 binary packages | `vlc/licenses/`: every package's copyright file, the full license texts (`common-licenses/`), and `SOURCES.txt` listing the exact source packages | `video_killer-<version>-linux-third-party-sources.tar` on the release page (one archive for both architectures). Rebuild it with `packaging/collect-sources.sh` |
 | Windows | official VideoLAN build (vlc-*-win64.zip) | VLC's own `COPYING.txt` and license files inside `vlc\` | `vlc-<vlc-version>.tar.xz` on the release page, plus the VideoLAN contrib sources at <https://download.videolan.org/pub/contrib/> |
 | macOS | official VideoLAN build (VLC.app) | VLC's own license files inside `vlc/VLC.app` | same as Windows |
 

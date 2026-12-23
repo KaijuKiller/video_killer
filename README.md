@@ -61,7 +61,7 @@ Get them from the [Releases page](https://github.com/KaijuKiller/video_killer/re
 | Windows 10/11 x64 | `video_killer-<version>-windows-x86_64-portable.zip` (if it has no `vlc` folder, run `get-vlc.cmd` once) | `video_killer-<version>-windows-x86_64-setup.exe` (downloads VLC during setup if not included) |
 | macOS 11+ (Apple Silicon and Intel) | `video_killer-<version>-macos-universal.tar.gz` (if it has no `vlc` folder, run `./get-vlc.sh` once) | `video_killer-<version>-macos-universal.pkg`, or `install.command` from the tarball |
 
-`SHA256SUMS` lists the checksums of every file. The `*-third-party-sources.tar` and
+`SHA256SUMS` lists the checksums of every file. The `*-linux-third-party-sources.tar` and
 `vlc-*.tar.xz` files are the source code of the bundled VLC (see [License](#license)); you
 don't need them to use the app.
 
@@ -200,7 +200,7 @@ Release packages (each script writes to `dist/`):
 | Nix / NixOS (uses nixpkgs' VLC) | `nix build` (or `nix build .#offline`), `nix run github:KaijuKiller/video_killer` | `result/bin/video_killer`, desktop entry and icons |
 | Windows x64 (built on Linux with MinGW-w64 and NSIS) | `BUNDLE_VLC=1 packaging/windows/build-windows.sh` | portable zip and `setup.exe` |
 | macOS (universal, on a Mac) | `packaging/macos/bundle-macos.sh` | tarball and `.pkg` |
-| Source of the bundled VLC (Linux) | `packaging/collect-sources.sh <bundle>/vlc/licenses/SOURCES.txt <out.tar>` | the exact Ubuntu source packages |
+| Source of the bundled VLC (Linux) | `packaging/collect-sources.sh <x86_64 bundle>/vlc/licenses/SOURCES.txt <aarch64 bundle>/vlc/licenses/SOURCES.txt <out.tar>` | one archive with the exact Ubuntu source packages for both |
 
 `.github/workflows/release.yml` runs all of these on GitHub's machines. To release:
 bump `version` in `Cargo.toml` and `pkgver` in `packaging/arch/PKGBUILD`, add a section to

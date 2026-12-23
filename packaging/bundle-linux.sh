@@ -191,9 +191,10 @@ free licenses.
 
 Source code: the complete corresponding source code of all of the above is
 published next to this release, as
-  video_killer-$VERSION_APP-linux-$ARCH-third-party-sources.tar
-on the project's GitHub Releases page. It can also be rebuilt from SOURCES.txt
-with packaging/collect-sources.sh in the video_killer source code.
+  video_killer-$VERSION_APP-linux-third-party-sources.tar
+on the project's GitHub Releases page (one archive for every Linux package;
+this package's list is SOURCES-$ARCH.txt in it). It can also be rebuilt from
+SOURCES.txt with packaging/collect-sources.sh in the video_killer source code.
 
 video_killer is not affiliated with or endorsed by VideoLAN. VLC is a trademark
 of VideoLAN.
